@@ -687,6 +687,9 @@
 
 .cart-footer {
   width: 100%;
+  min-height: 0;
+  max-height: calc(100% - 65px);
+  overflow-y: auto;
 }
 
 .cart-divider {
