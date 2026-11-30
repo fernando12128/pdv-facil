@@ -18,6 +18,11 @@ export const bankingService = {
   cardFees: () => apiRequest<{ rules: TerminalRate[]; estimatesEnabled: boolean }>(base + "/card-fees", { token: token() }),
   saveCardFee: (data: { paymentMethod: TerminalRate["paymentMethod"]; providerName: string; feePercent: number; settlementDays: number; isDefault?: boolean }) =>
     apiRequest<{ rule: TerminalRate }>(base + "/card-fees", { method: "PUT", token: token(), body: data }),
+  saveCardMachine: (data: { providerName: string; makeDefault?: boolean; modalities: Array<{
+    paymentMethod: TerminalRate["paymentMethod"]; feePercent: number; settlementDays: number;
+  }> }) => apiRequest<{ rules: TerminalRate[]; message: string }>(base + "/card-machines", {
+    method: "PUT", token: token(), body: data
+  }),
   setCardEstimates: (enabled: boolean) =>
     apiRequest<{ estimatesEnabled: boolean }>(base + "/card-fees/settings", { method: "PATCH", token: token(), body: { enabled } }),
   setDefaultCardFee: (id: string) =>
