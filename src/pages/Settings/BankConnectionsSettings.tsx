@@ -1,6 +1,22 @@
 import { useEffect, useState } from "react";
 import { bankingService, type BankAccount, type TerminalRate } from "../../services/bankingService";
 
+const machineMethods: Array<{ key: TerminalRate["paymentMethod"]; label: string }> = [
+  { key: "CREDIT", label: "Crédito" },
+  { key: "DEBIT", label: "Débito" },
+  { key: "PIX", label: "Pix" }
+];
+const emptyMachine = () => ({
+  providerName: "",
+  makeDefault: false,
+  methods: {
+    CREDIT: { enabled: true, feePercent: "2,5", settlementDays: "30" },
+    DEBIT: { enabled: true, feePercent: "1,5", settlementDays: "1" },
+    PIX: { enabled: true, feePercent: "0", settlementDays: "0" }
+  }
+});
+type MachineForm = ReturnType<typeof emptyMachine>;
+
 export default function BankConnectionsSettings() {
   const [accounts, setAccounts] = useState<BankAccount[]>([]);
   const [form, setForm] = useState({ name: "", bankName: "", accountType: "CHECKING", lastFour: "" });
@@ -9,7 +25,8 @@ export default function BankConnectionsSettings() {
   const [busy, setBusy] = useState(false);
   const [cardRules, setCardRules] = useState<TerminalRate[]>([]);
   const [estimatesEnabled, setEstimatesEnabled] = useState(true);
-  const [cardForm, setCardForm] = useState({ paymentMethod: "CREDIT" as TerminalRate["paymentMethod"], providerName: "", feePercent: "2,5", settlementDays: "30", isDefault: true });
+  const [cardForm, setCardForm] = useState<MachineForm>(emptyMachine);
+  const [editingMachine, setEditingMachine] = useState<string | null>(null);
   async function load() {
     const data = await bankingService.accounts();
     setAccounts(data.accounts);
@@ -28,19 +45,44 @@ export default function BankConnectionsSettings() {
     } catch (e) { setError(e instanceof Error ? e.message : "Erro ao cadastrar conta."); }
     finally { setBusy(false); }
   }
-  async function saveCardFee() {
+  async function saveCardMachine() {
+    const selected = machineMethods.filter(m => cardForm.methods[m.key].enabled).map(m => ({
+      paymentMethod: m.key,
+      feePercent: Number(cardForm.methods[m.key].feePercent.replace(",", ".")),
+      settlementDays: Number(cardForm.methods[m.key].settlementDays)
+    }));
+    if (!cardForm.providerName.trim() || !selected.length) {
+      setError("Informe o nome da maquininha e selecione pelo menos uma modalidade.");
+      return;
+    }
     setBusy(true); setError(""); setMessage("");
     try {
-      const percentage = Number(cardForm.feePercent.replace(",", "."));
-      await bankingService.saveCardFee({
-        paymentMethod: cardForm.paymentMethod, providerName: cardForm.providerName,
-        feePercent: percentage, settlementDays: Number(cardForm.settlementDays), isDefault: cardForm.isDefault
+      await bankingService.saveCardMachine({
+        providerName: cardForm.providerName, makeDefault: cardForm.makeDefault, modalities: selected
       });
       await load();
-      setMessage("Maquininha registrada. As taxas serão usadas apenas em estimativas quando a opção estiver ligada.");
-    } catch (e) { setError(e instanceof Error ? e.message : "Falha ao configurar taxa."); }
+      setCardForm(emptyMachine());
+      setEditingMachine(null);
+      setMessage("Maquininha salva com as modalidades selecionadas.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Erro ao cadastrar maquininha."); }
     finally { setBusy(false); }
   }
+  function editMachine(name: string) {
+    const rules = cardRules.filter(rule => rule.providerName === name);
+    const form = emptyMachine();
+    form.providerName = name;
+    form.makeDefault = false;
+    for (const method of machineMethods) {
+      const rule = rules.find(r => r.paymentMethod === method.key);
+      form.methods[method.key] = {
+        enabled: Boolean(rule?.active),
+        feePercent: rule ? String(rule.feeBps / 100).replace(".", ",") : form.methods[method.key].feePercent,
+        settlementDays: rule ? String(rule.settlementDays) : form.methods[method.key].settlementDays
+      };
+    }
+    setCardForm(form); setEditingMachine(name);
+  }
+
   async function changeEstimates(enabled: boolean) {
     setBusy(true); setError(""); setMessage("");
     try {
@@ -61,6 +103,7 @@ export default function BankConnectionsSettings() {
     finally { setBusy(false); }
   }
 
+  const machines = Array.from(new Set(cardRules.map(rule => rule.providerName))).sort((a, b) => a.localeCompare(b));
   return <>
     <section className="card">
       <div className="card-header"><h2>Contas bancárias</h2></div>
@@ -93,32 +136,75 @@ export default function BankConnectionsSettings() {
           </label>
         </div>
         <p>Cadastre quantas maquininhas precisar. Uma pode ser padrão para crédito, outra para débito e outra para Pix. É possível ter várias taxas na mesma modalidade.</p>
-        {cardRules.map(rule => <div key={rule.id} className="setting-card" style={{ gap: 12 }}>
-          <div>
-            <strong>{rule.paymentMethod === "CREDIT" ? "Crédito" : rule.paymentMethod === "DEBIT" ? "Débito" : "Pix"} • {rule.providerName}</strong>
-            <p>{(rule.feeBps / 100).toLocaleString("pt-BR")}% • recebimento estimado: {rule.settlementDays} dia(s) • {rule.active ? (rule.isDefault ? "Padrão" : "Alternativa") : "Inativa"}</p>
+        {machines.map(name => <div key={name} className="setting-card" style={{ display: "grid", gap: 9 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <strong>{name}</strong>
+            <button className="outline-button" type="button" disabled={busy} onClick={() => editMachine(name)}>Editar maquininha</button>
           </div>
-          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 }}>
-            {rule.active && !rule.isDefault && <button className="outline-button" type="button" disabled={busy}
-              onClick={() => void changeTerminal(rule.id, "default")}>Definir padrão</button>}
-            <button className="outline-button" type="button" disabled={busy}
-              onClick={() => void changeTerminal(rule.id, "status")}>{rule.active ? "Desativar" : "Ativar"}</button>
+          <div style={{ display: "grid", gap: 8 }}>
+            {machineMethods.map(method => {
+              const rule = cardRules.find(item => item.providerName === name && item.paymentMethod === method.key);
+              return rule ? <div key={method.key} style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                <span><strong>{method.label}</strong> • {(rule.feeBps / 100).toLocaleString("pt-BR")}% • {rule.settlementDays} dia(s) • {rule.active ? (rule.isDefault ? "Padrão" : "Alternativa") : "Inativa"}</span>
+                <span style={{ display: "flex", gap: 6 }}>
+                  {rule.active && !rule.isDefault && <button className="outline-button" type="button" disabled={busy}
+                    onClick={() => void changeTerminal(rule.id, "default")}>Tornar padrão</button>}
+                  <button className="outline-button" type="button" disabled={busy}
+                    onClick={() => void changeTerminal(rule.id, "status")}>{rule.active ? "Desativar" : "Ativar"}</button>
+                </span>
+              </div> : null;
+            })}
           </div>
         </div>)}
-        <div className="grid-2">
-          <div className="field"><label>Modalidade</label><select value={cardForm.paymentMethod} onChange={e => setCardForm({ ...cardForm, paymentMethod: e.target.value as TerminalRate["paymentMethod"] })}>
-            <option value="CREDIT">Crédito</option><option value="DEBIT">Débito</option><option value="PIX">Pix</option>
-          </select></div>
-          <div className="field"><label>Maquininha / adquirente</label><input value={cardForm.providerName} maxLength={120} onChange={e => setCardForm({ ...cardForm, providerName: e.target.value })} placeholder="Ex.: Stone, Cielo, Mercado Pago" /></div>
-          <div className="field"><label>Taxa estimada (%)</label><input inputMode="decimal" value={cardForm.feePercent} onChange={e => setCardForm({ ...cardForm, feePercent: e.target.value })} placeholder="2,5" /></div>
-          <div className="field"><label>Prazo estimado (dias)</label><input type="number" min={0} max={90} value={cardForm.settlementDays} onChange={e => setCardForm({ ...cardForm, settlementDays: e.target.value })} /></div>
+        <div className="field">
+          <label>Nome da maquininha / adquirente</label>
+          <input maxLength={120} value={cardForm.providerName} disabled={Boolean(editingMachine)}
+            onChange={e => setCardForm(f => ({ ...f, providerName: e.target.value }))}
+            placeholder="Ex.: Stone, Cielo, Mercado Pago" />
         </div>
-        <label className="checkbox-row"><input type="checkbox" checked={cardForm.isDefault}
-          onChange={e => setCardForm({ ...cardForm, isDefault: e.target.checked })} />
-          Usar como maquininha padrão desta modalidade
+        <p style={{ fontWeight: 600, margin: 0 }}>Modalidades aceitas e taxas desta maquininha</p>
+        {machineMethods.map(method => {
+          const selected = cardForm.methods[method.key];
+          return <div className="setting-card" key={method.key} style={{ display: "grid", gap: 8 }}>
+            <label className="checkbox-row">
+              <input type="checkbox" checked={selected.enabled}
+                onChange={e => setCardForm(f => ({
+                  ...f, methods: { ...f.methods, [method.key]: { ...f.methods[method.key], enabled: e.target.checked } }
+                }))} />
+              <strong>{method.label}</strong>
+            </label>
+            {selected.enabled && <div className="grid-2">
+              <div className="field"><label>Taxa de {method.label.toLowerCase()} (%)</label>
+                <input inputMode="decimal" value={selected.feePercent}
+                  onChange={e => setCardForm(f => ({
+                    ...f, methods: { ...f.methods, [method.key]: { ...f.methods[method.key], feePercent: e.target.value } }
+                  }))} placeholder="0,00" />
+              </div>
+              <div className="field"><label>Prazo (dias)</label>
+                <input type="number" min={0} max={90} value={selected.settlementDays}
+                  onChange={e => setCardForm(f => ({
+                    ...f, methods: { ...f.methods, [method.key]: { ...f.methods[method.key], settlementDays: e.target.value } }
+                  }))} />
+              </div>
+            </div>}
+          </div>;
+        })}
+        <label className="checkbox-row">
+          <input type="checkbox" checked={cardForm.makeDefault}
+            onChange={e => setCardForm(f => ({ ...f, makeDefault: e.target.checked }))} />
+          Tornar esta maquininha padrão nas modalidades selecionadas
         </label>
-        <p style={{ fontSize: 12, color: "var(--muted-foreground)" }}>O sistema usa apenas a maquininha padrão de cada modalidade para estimar vendas. Ainda não registra qual equipamento foi usado em cada operação, portanto os valores podem variar dos recebimentos reais. Desative as estimativas para não utilizar este cálculo.</p>
-        <button className="primary-button" type="button" disabled={busy} onClick={() => void saveCardFee()}>Salvar maquininha / taxa</button>
+        <p style={{ fontSize: 12, color: "var(--muted-foreground)" }}>
+          Uma maquininha pode aceitar crédito, débito e Pix ao mesmo tempo. Você não precisa cadastrá-la três vezes.
+          As taxas continuam sendo estimativas, utilizando a opção padrão por modalidade.
+          Para desativar uma modalidade já cadastrada, use o botão Desativar na listagem acima.
+        </p>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <button className="primary-button" type="button" disabled={busy} onClick={() => void saveCardMachine()}>
+            {busy ? "Salvando..." : editingMachine ? "Salvar taxas da maquininha" : "Cadastrar maquininha"}
+          </button>
+          {editingMachine && <button type="button" className="outline-button" onClick={() => { setCardForm(emptyMachine()); setEditingMachine(null); }}>Cancelar edição</button>}
+        </div>
       </div>
     </section>
     <section className="card">
