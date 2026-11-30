@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { bankingService, type BankAccount, type TerminalRate } from "../../services/bankingService";
 
 const machineMethods: Array<{ key: TerminalRate["paymentMethod"]; label: string }> = [
@@ -27,6 +27,7 @@ export default function BankConnectionsSettings() {
   const [estimatesEnabled, setEstimatesEnabled] = useState(true);
   const [cardForm, setCardForm] = useState<MachineForm>(emptyMachine);
   const [editingMachine, setEditingMachine] = useState<string | null>(null);
+  const cardFormRef = useRef<HTMLDivElement>(null);
   async function load() {
     const data = await bankingService.accounts();
     setAccounts(data.accounts);
@@ -58,7 +59,8 @@ export default function BankConnectionsSettings() {
     setBusy(true); setError(""); setMessage("");
     try {
       await bankingService.saveCardMachine({
-        providerName: cardForm.providerName, makeDefault: cardForm.makeDefault, modalities: selected
+        providerName: cardForm.providerName, makeDefault: cardForm.makeDefault,
+        replaceModalities: Boolean(editingMachine), modalities: selected
       });
       await load();
       setCardForm(emptyMachine());
@@ -81,6 +83,8 @@ export default function BankConnectionsSettings() {
       };
     }
     setCardForm(form); setEditingMachine(name);
+    setError(""); setMessage("");
+    requestAnimationFrame(() => cardFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
   async function changeEstimates(enabled: boolean) {
@@ -156,23 +160,32 @@ export default function BankConnectionsSettings() {
             })}
           </div>
         </div>)}
+        <div ref={cardFormRef} style={{ scrollMarginTop: 22, display: "grid", gap: 12 }}>
+          <h3 style={{ margin: 0, fontSize: 17 }}>{editingMachine ? `Editar maquininha: ${editingMachine}` : "Cadastrar nova maquininha"}</h3>
+          {editingMachine && <p style={{ margin: 0, fontSize: 13, color: "var(--muted-foreground)" }}>
+            Altere as taxas ou marque/desmarque as formas de pagamento. Ao salvar, modalidades desmarcadas serão desativadas.
+          </p>}
         <div className="field">
           <label>Nome da maquininha / adquirente</label>
           <input maxLength={120} value={cardForm.providerName} disabled={Boolean(editingMachine)}
             onChange={e => setCardForm(f => ({ ...f, providerName: e.target.value }))}
             placeholder="Ex.: Stone, Cielo, Mercado Pago" />
         </div>
-        <p style={{ fontWeight: 600, margin: 0 }}>Modalidades aceitas e taxas desta maquininha</p>
+        <p style={{ fontWeight: 600, margin: 0 }}>Selecione as modalidades que esta maquininha aceita</p>
+        <div className="machine-method-picker" role="group" aria-label="Modalidades aceitas">
+          {machineMethods.map(method => <label key={method.key}
+            className={cardForm.methods[method.key].enabled ? "machine-method-choice selected" : "machine-method-choice"}>
+            <input type="checkbox" checked={cardForm.methods[method.key].enabled}
+              onChange={e => setCardForm(f => ({
+                ...f, methods: { ...f.methods, [method.key]: { ...f.methods[method.key], enabled: e.target.checked } }
+              }))} />
+            {method.label}
+          </label>)}
+        </div>
         {machineMethods.map(method => {
           const selected = cardForm.methods[method.key];
           return <div className="setting-card" key={method.key} style={{ display: "grid", gap: 8 }}>
-            <label className="checkbox-row">
-              <input type="checkbox" checked={selected.enabled}
-                onChange={e => setCardForm(f => ({
-                  ...f, methods: { ...f.methods, [method.key]: { ...f.methods[method.key], enabled: e.target.checked } }
-                }))} />
-              <strong>{method.label}</strong>
-            </label>
+            <strong>{method.label} {selected.enabled ? "" : "(não selecionado)"}</strong>
             {selected.enabled && <div className="grid-2">
               <div className="field"><label>Taxa de {method.label.toLowerCase()} (%)</label>
                 <input inputMode="decimal" value={selected.feePercent}
@@ -197,13 +210,14 @@ export default function BankConnectionsSettings() {
         <p style={{ fontSize: 12, color: "var(--muted-foreground)" }}>
           Uma maquininha pode aceitar crédito, débito e Pix ao mesmo tempo. Você não precisa cadastrá-la três vezes.
           As taxas continuam sendo estimativas, utilizando a opção padrão por modalidade.
-          Para desativar uma modalidade já cadastrada, use o botão Desativar na listagem acima.
+          Ao editar, desmarcar uma modalidade e salvar também a desativa, preservando as movimentações anteriores.
         </p>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           <button className="primary-button" type="button" disabled={busy} onClick={() => void saveCardMachine()}>
             {busy ? "Salvando..." : editingMachine ? "Salvar taxas da maquininha" : "Cadastrar maquininha"}
           </button>
           {editingMachine && <button type="button" className="outline-button" onClick={() => { setCardForm(emptyMachine()); setEditingMachine(null); }}>Cancelar edição</button>}
+        </div>
         </div>
       </div>
     </section>
