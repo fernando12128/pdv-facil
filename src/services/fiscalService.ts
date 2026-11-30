@@ -34,6 +34,14 @@ export type ReceiptPreview = {
   };
   readiness: { companyMissing: string[]; productsMissing: Array<{ productName: string; missing: string[] }> };
 };
+export type NfeRecipient = {
+  name: string; taxId: string; street: string; number: string;
+  district: string; city: string; state: string; postalCode: string; cityIbgeCode: string;
+};
+export type NfeSimulation = {
+  mode: "LOCAL_MOCK"; documentType: "NFE_55_DRAFT"; canTransmit: false;
+  validBasicData: boolean; errors: string[]; preview: Record<string, unknown>; notice: string;
+};
 export const fiscalService = {
   settings: () => apiRequest<{
     settings: FiscalSettings;
@@ -41,6 +49,9 @@ export const fiscalService = {
   }>("/fiscal/settings", { token: token() }),
   saveSettings: (data: FiscalSettingsInput) => apiRequest<{ settings: FiscalSettings; message: string }>("/fiscal/settings", {
     method: "PUT", token: token(), body: data
+  }),
+  simulateNfe: (saleId: string, recipient: NfeRecipient) => apiRequest<NfeSimulation>("/fiscal/nfe/simulate", {
+    method: "POST", token: token(), body: { saleId, recipient }
   }),
   preview: (saleId: string) => apiRequest<ReceiptPreview>(`/fiscal/sales/${encodeURIComponent(saleId)}/preview`, { token: token() })
 };
