@@ -351,6 +351,68 @@ financialOperationsRoutes.put("/card-fees", async (req: AuthenticatedRequest, re
   });
   return res.json({ rule: saved });
 });
+// Salva uma maquininha com até três modalidades numa única transação.
+// Mantém compatibilidade com as regras antigas separadas por modalidade.
+financialOperationsRoutes.put("/card-machines", async (req: AuthenticatedRequest, res) => {
+  const marketId = req.user!.marketId;
+  const name = req.body?.providerName;
+  const modalities = req.body?.modalities;
+  const makeDefault = req.body?.makeDefault === true;
+  if (typeof name !== "string" || !name.trim() || name.trim().length > 120 ||
+      !Array.isArray(modalities) || modalities.length < 1 || modalities.length > 3 ||
+      (req.body?.makeDefault !== undefined && typeof req.body.makeDefault !== "boolean")) {
+    return res.status(400).json({ message: "Informe a maquininha e ao menos uma modalidade." });
+  }
+  const seen = new Set<string>();
+  for (const item of modalities) {
+    if (!item || !["CREDIT", "DEBIT", "PIX"].includes(item.paymentMethod) ||
+        seen.has(item.paymentMethod) || typeof item.feePercent !== "number" ||
+        !Number.isFinite(item.feePercent) || item.feePercent < 0 || item.feePercent > 30 ||
+        !Number.isSafeInteger(item.settlementDays) || item.settlementDays < 0 || item.settlementDays > 90) {
+      return res.status(400).json({ message: "Taxas, prazos ou modalidades inválidos." });
+    }
+    seen.add(item.paymentMethod);
+  }
+  try {
+    const rules = await prisma.$transaction(async tx => {
+      const saved = [];
+      for (const item of modalities) {
+        const oldDefault = await tx.cardFeeRule.findFirst({
+          where: { marketId, paymentMethod: item.paymentMethod, active: true, isDefault: true }
+        });
+        const isDefault = makeDefault || !oldDefault || oldDefault.providerName === name.trim();
+        if (isDefault) {
+          await tx.cardFeeRule.updateMany({
+            where: { marketId, paymentMethod: item.paymentMethod }, data: { isDefault: false }
+          });
+        }
+        const rule = await tx.cardFeeRule.upsert({
+          where: { marketId_paymentMethod_providerName: {
+            marketId, paymentMethod: item.paymentMethod, providerName: name.trim()
+          } },
+          create: {
+            marketId, paymentMethod: item.paymentMethod, providerName: name.trim(),
+            feeBps: Math.round(item.feePercent * 100), settlementDays: item.settlementDays,
+            active: true, isDefault
+          },
+          update: {
+            feeBps: Math.round(item.feePercent * 100), settlementDays: item.settlementDays,
+            active: true, isDefault
+          }
+        });
+        saved.push(rule);
+      }
+      await audit(tx, marketId, req.user!.userId, "CONFIGURE_MACHINE", "CARD_FEE", marketId,
+        name.trim() + " [" + [...seen].join(",") + "]");
+      return saved;
+    });
+    return res.json({ rules, message: "Maquininha e modalidades salvas." });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: "Não foi possível salvar a maquininha." });
+  }
+});
+
 financialOperationsRoutes.patch("/card-fees/:id/default", async (req: AuthenticatedRequest, res) => {
   const marketId = req.user!.marketId;
   const rule = await prisma.cardFeeRule.findFirst({ where: { id: req.params.id, marketId } });
