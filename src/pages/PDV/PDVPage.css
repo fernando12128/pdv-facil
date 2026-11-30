@@ -1050,3 +1050,15 @@
     padding: 13px;
   }
 }
+
+/* Seletor de documento no fechamento da venda. */
+.pdv-fiscal-checkout { display: grid; gap: 7px; padding: 10px 0; }
+.pdv-fiscal-checkout label { font-weight: 600; font-size: 13px; }
+.pdv-fiscal-checkout select {
+  width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid #cbd5e1;
+  border-radius: 8px; background: #fff; color: #0f172a; font: inherit;
+}
+.pdv-fiscal-warning {
+  background: #fff7ed; border: 1px solid #fdba74; border-radius: 8px;
+  color: #9a3412; padding: 9px; margin: 3px 0; font-size: 12px; line-height: 1.5;
+}
