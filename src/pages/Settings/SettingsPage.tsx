@@ -3,6 +3,8 @@ import AdminLayout from "../../components/layout/AdminLayout";
 import type { AppPage } from "../../components/Sidebar/Sidebar";
 import { managementService } from "../../services/managementService";
 import BankConnectionsSettings from "./BankConnectionsSettings";
+import FiscalSettingsPanel from "./FiscalSettingsPanel";
+import "./SettingsPage.css";
 
 type Props = { onLogout: () => void; onNavigate: (page: AppPage) => void };
 
@@ -50,6 +52,7 @@ export default function SettingsPage({ onLogout, onNavigate }: Props) {
             <button className="primary-button" onClick={save} disabled={saving}>{saving ? "Salvando..." : "Salvar"}</button>
           </div>
         </section>
+        <FiscalSettingsPanel />
         <BankConnectionsSettings />
         <section className="card">
           <div className="card-header"><h2>Conta</h2></div>

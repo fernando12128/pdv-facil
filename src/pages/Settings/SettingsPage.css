@@ -244,3 +244,16 @@
     max-width: 100%;
   }
 }
+/* Seleção direta das modalidades de uma mesma maquininha. */
+.machine-method-picker { display: flex; flex-wrap: wrap; gap: 9px; }
+.machine-method-choice {
+  display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+  padding: 11px 16px; border: 1px solid #cbd5e1; border-radius: 10px;
+  background: #fff; color: #334155; font-size: 14px; font-weight: 650;
+}
+.machine-method-choice.selected { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }
+.machine-method-choice input { width: 17px; height: 17px; accent-color: #2563eb; }
+@media (max-width: 500px) {
+  .machine-method-picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .machine-method-choice { justify-content: center; padding: 10px 4px; font-size: 12px; }
+}

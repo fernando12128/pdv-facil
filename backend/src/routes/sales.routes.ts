@@ -105,6 +105,21 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
     }
 
     const { customerName, paymentMethod, discount, items } = req.body;
+    // Escolha fiscal é registrada nesta fase, mas NÃO gera, assina ou envia notas.
+    const fiscalDocumentType = req.body.fiscalDocumentType ?? "NONE";
+    const recipientTaxId = String(req.body.recipientTaxId ?? "").replace(/\D/g, "");
+    if (!["NONE", "NFCE", "NFE"].includes(fiscalDocumentType)) {
+      throw new HttpError(400, "Documento fiscal inválido.");
+    }
+    if (recipientTaxId && ![11, 14].includes(recipientTaxId.length)) {
+      throw new HttpError(400, "CPF/CNPJ do destinatário precisa ter 11 ou 14 dígitos.");
+    }
+    if (fiscalDocumentType === "NFE" && (!String(customerName || "").trim() || !recipientTaxId)) {
+      throw new HttpError(400, "Para preparar NF-e, informe nome e CPF/CNPJ do destinatário.");
+    }
+    if (String(customerName ?? "").length > 160) {
+      throw new HttpError(400, "Nome do cliente muito longo.");
+    }
 
     if (!paymentMethod) {
       return res.status(400).json({
@@ -167,6 +182,10 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
     idempotencyHash = createHash("sha256").update(JSON.stringify({
       customerName: customerName ? String(customerName).trim() : null,
       paymentMethod: normalizedPaymentMethod,
+      ...(fiscalDocumentType !== "NONE" || recipientTaxId ? {
+        fiscalDocumentType,
+        recipientTaxId: recipientTaxId || null
+      } : {}),
       discount: Math.round(parsedDiscount * 100),
       cashSessionId,
       items: normalizedItems,
@@ -281,6 +300,9 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
           userId: req.user!.userId,
           cashSessionId: activeSession.id,
           customerName: customerName ? String(customerName).trim() : null,
+          fiscalDocumentType,
+          fiscalStatus: fiscalDocumentType === "NONE" ? "NOT_REQUESTED" : "AWAITING_INTEGRATION",
+          recipientTaxId: recipientTaxId || null,
           paymentMethod: normalizedPaymentMethod,
           idempotencyKey,
           idempotencyHash,
@@ -382,7 +404,8 @@ salesRoutes.patch("/:id/cancel", async (req: AuthenticatedRequest, res) => {
 
       const changed = await tx.productSale.updateMany({
         where: { id: current.id, marketId: req.user!.marketId, status: "COMPLETED" },
-        data: { status: "CANCELLED", cancelledAt: new Date(), cancellationReason: reason },
+        data: { status: "CANCELLED", cancelledAt: new Date(), cancellationReason: reason,
+          ...(current.fiscalStatus === "AWAITING_INTEGRATION" ? { fiscalStatus: "CANCELLED_NOT_EMITTED" } : {}) },
       });
       if (changed.count !== 1) throw new HttpError(409, "A venda já foi cancelada.");
 

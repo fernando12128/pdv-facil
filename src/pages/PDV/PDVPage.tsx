@@ -55,6 +55,8 @@ export default function PDVPage({ onNavigate }: Props) {
   const [session, setSession] = useState<CashSession | null>(null);
   const [search, setSearch] = useState("");
   const [customerName, setCustomerName] = useState("");
+  const [fiscalDocumentType, setFiscalDocumentType] = useState<"NONE" | "NFCE" | "NFE">("NONE");
+  const [recipientTaxId, setRecipientTaxId] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("Dinheiro");
   const [discount, setDiscount] = useState("");
   const [operatorName, setOperatorName] = useState("");
@@ -122,6 +124,7 @@ export default function PDVPage({ onNavigate }: Props) {
   const validDiscount = Math.max(0, Number(discount) || 0);
   const total = Math.max(0, subtotal - validDiscount);
   const discountExceedsSubtotal = validDiscount > subtotal;
+  const missingFiscalRecipient = fiscalDocumentType === "NFE" && (!customerName.trim() || ![11, 14].includes(recipientTaxId.length));
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   function quantity(id: string) {
@@ -161,6 +164,8 @@ export default function PDVPage({ onNavigate }: Props) {
   function clear() {
     setCart([]);
     setCustomerName("");
+    setFiscalDocumentType("NONE");
+    setRecipientTaxId("");
     setPaymentMethod(payments.length ? paymentLabels[payments[0].type] : "Dinheiro");
     setDiscount("");
     setError("");
@@ -215,6 +220,14 @@ export default function PDVPage({ onNavigate }: Props) {
 
   async function finishSale() {
     if (!cart.length) return;
+    if (missingFiscalRecipient) {
+      setError("Para preparar NF-e, informe nome e CPF/CNPJ do destinatário.");
+      return;
+    }
+    if (recipientTaxId && ![11, 14].includes(recipientTaxId.length)) {
+      setError("CPF/CNPJ precisa ter 11 ou 14 dígitos.");
+      return;
+    }
     if (discountExceedsSubtotal) {
       setError("O desconto não pode ser maior que o subtotal da venda.");
       return;
@@ -228,6 +241,8 @@ export default function PDVPage({ onNavigate }: Props) {
       const saleData = {
         cashSessionId: session!.id,
         customerName,
+        fiscalDocumentType,
+        recipientTaxId,
         paymentMethod,
         discount: validDiscount,
         items: cart.map((item) => ({ productId: item.product.id, quantity: item.quantity })),
@@ -363,12 +378,32 @@ export default function PDVPage({ onNavigate }: Props) {
           </article>)}</div>}
           <div className="cart-footer">
             <div className="cart-divider" />
-            <input className="customer-input" placeholder="Cliente (opcional)" value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
+            <input className="customer-input" placeholder={fiscalDocumentType === "NFE" ? "Nome / razão social do destinatário (obrigatório)" : "Cliente (opcional)"} value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
+            <div className="pdv-fiscal-checkout">
+              <label htmlFor="fiscal-document-type">Documento da venda</label>
+              <select id="fiscal-document-type" value={fiscalDocumentType}
+                onChange={event => setFiscalDocumentType(event.target.value as "NONE" | "NFCE" | "NFE")}>
+                <option value="NONE">Comprovante não fiscal</option>
+                <option value="NFCE">Cupom fiscal (NFC-e, modelo 65)</option>
+                <option value="NFE">Nota fiscal (NF-e, modelo 55)</option>
+              </select>
+              {fiscalDocumentType !== "NONE" && <>
+                <p className="pdv-fiscal-warning" role="status">
+                  ⚠️ Preparação em testes. A venda será concluída, mas NÃO emitirá nota fiscal nem será enviada à SEFAZ.
+                  A emissão dependerá da futura integração fiscal.
+                </p>
+                <input className="customer-input" inputMode="numeric"
+                  aria-label={fiscalDocumentType === "NFE" ? "CPF ou CNPJ do destinatário (obrigatório)" : "CPF ou CNPJ do consumidor (opcional)"}
+                  placeholder={fiscalDocumentType === "NFE" ? "CPF/CNPJ do destinatário (obrigatório)" : "CPF/CNPJ no cupom (opcional)"}
+                  value={recipientTaxId}
+                  onChange={event => setRecipientTaxId(event.target.value.replace(/\D/g, "").slice(0, 14))} />
+              </>}
+            </div>
             <div className="cart-row-inputs"><label className="select-wrapper"><select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>{(payments.length ? payments : [{ id: "cash", type: "CASH", isEnabled: true } as PaymentSetting]).map((item) => <option key={item.type}>{paymentLabels[item.type]}</option>)}</select><ChevronDown /></label><input className={discountExceedsSubtotal ? "input-invalid" : ""} aria-label="Desconto em reais" title="Desconto em reais" type="number" min="0" max={subtotal || undefined} step="0.01" placeholder="Desconto (R$)" value={discount} onChange={(e) => setDiscount(e.target.value)} /></div>
             {discountExceedsSubtotal && <p className="cart-validation-error">O desconto não pode ser maior que o subtotal.</p>}
             <div className="subtotal-row"><span>Subtotal</span><span>{brl(subtotal)}</span></div>
             <div className="total-row"><strong>Total</strong><strong>{brl(total)}</strong></div>
-            <div className="cart-actions"><button className="clear-button" onClick={clear}><Trash2 /> Limpar</button><button className="finish-button" disabled={!cart.length || saving || discountExceedsSubtotal || total <= 0} onClick={finishSale}>{saving ? "Finalizando..." : "Finalizar"}</button></div>
+            <div className="cart-actions"><button className="clear-button" onClick={clear}><Trash2 /> Limpar</button><button className="finish-button" disabled={!cart.length || saving || discountExceedsSubtotal || total <= 0 || missingFiscalRecipient} onClick={finishSale}>{saving ? "Finalizando..." : "Finalizar"}</button></div>
           </div>
         </section>
       </div>
@@ -395,7 +430,11 @@ export default function PDVPage({ onNavigate }: Props) {
         />
       )}
 
-      {receipt && <div className="movement-backdrop"><div className="movement-modal receipt-modal"><div className="receipt-print-area"><div className="receipt-icon"><Store /></div><h2>Venda concluída</h2><p>{new Date(receipt.createdAt).toLocaleString("pt-BR")}</p>{receipt.items.map((item) => <div className="receipt-line" key={item.id}><span>{item.quantity}× {item.productName}</span><span>{brl(item.total)}</span></div>)}<div className="receipt-line receipt-total"><strong>Total</strong><strong>{brl(receipt.total)}</strong></div></div><div className="movement-actions"><button onClick={() => setReceipt(null)}>Fechar</button><button onClick={() => window.print()}><Printer /> Imprimir comprovante</button></div></div></div>}
+      {receipt && <div className="movement-backdrop"><div className="movement-modal receipt-modal"><div className="receipt-print-area"><div className="receipt-icon"><Store /></div><h2>Venda concluída</h2><p>{new Date(receipt.createdAt).toLocaleString("pt-BR")}</p>{receipt.items.map((item) => <div className="receipt-line" key={item.id}><span>{item.quantity}× {item.productName}</span><span>{brl(item.total)}</span></div>)}<div className="receipt-line receipt-total"><strong>Total</strong><strong>{brl(receipt.total)}</strong></div>
+                <div className="pdv-fiscal-warning" role="status">{receipt.fiscalDocumentType === "NONE"
+                  ? "Comprovante não fiscal. Nenhuma nota emitida."
+                  : `Solicitação de ${receipt.fiscalDocumentType === "NFCE" ? "NFC-e" : "NF-e"} registrada. Nota NÃO emitida, aguardando integração fiscal.`}</div>
+              </div><div className="movement-actions"><button onClick={() => setReceipt(null)}>Fechar</button><button onClick={() => window.print()}><Printer /> Imprimir comprovante</button></div></div></div>}
     </main>
   );
 }

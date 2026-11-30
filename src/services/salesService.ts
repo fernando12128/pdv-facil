@@ -16,6 +16,9 @@ export type Sale = {
   userId: string;
   cashSessionId?: string | null;
   customerName?: string | null;
+  fiscalDocumentType: "NONE" | "NFCE" | "NFE";
+  fiscalStatus: "NOT_REQUESTED" | "AWAITING_INTEGRATION" | string;
+  recipientTaxId?: string | null;
   paymentMethod: string;
   discount: number;
   subtotal: number;
@@ -30,6 +33,8 @@ export type CreateSaleData = {
   cashSessionId: string;
   idempotencyKey: string;
   customerName?: string;
+  fiscalDocumentType?: "NONE" | "NFCE" | "NFE";
+  recipientTaxId?: string;
   paymentMethod: string;
   discount: number;
   items: {
