@@ -140,6 +140,9 @@ model ProductSale {
   userId        String
   cashSessionId String?
   customerName  String?
+  fiscalDocumentType String @default("NONE")
+  fiscalStatus String @default("NOT_REQUESTED")
+  recipientTaxId String?
   paymentMethod String
   discount      Float      @default(0)
   subtotal      Float
