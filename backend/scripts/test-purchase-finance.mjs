@@ -288,6 +288,33 @@ try {
     token: tokenA, method: "PATCH", body: { enabled: true }
   });
   assert(enableEstimates.status === 200, "Reativação de estimativas funciona");
+  const jointMachine = await request("/finance-ops/card-machines", {
+    token: tokenA, method: "PUT", body: {
+      providerName: "Maquininha três funções", makeDefault: false,
+      modalities: [
+        { paymentMethod: "CREDIT", feePercent: 2.6, settlementDays: 30 },
+        { paymentMethod: "DEBIT", feePercent: 1.25, settlementDays: 1 },
+        { paymentMethod: "PIX", feePercent: 0, settlementDays: 0 }
+      ]
+    }
+  });
+  assert(jointMachine.status === 200 && jointMachine.data.rules.length === 3,
+    "Cadastro único com crédito, débito e Pix");
+  const jointList = await request("/finance-ops/card-fees", { token: tokenA });
+  assert(jointList.data.rules.filter(rule => rule.providerName === "Maquininha três funções").length === 3 &&
+    jointList.data.rules.filter(rule => rule.paymentMethod === "DEBIT" && rule.isDefault).length === 1,
+    "Uma maquininha é agrupada sem substituir padrão de outra");
+  const badJoint = await request("/finance-ops/card-machines", {
+    token: tokenA, method: "PUT", body: {
+      providerName: "Inválida", modalities: [
+        { paymentMethod: "CREDIT", feePercent: 1, settlementDays: 1 },
+        { paymentMethod: "CREDIT", feePercent: 2, settlementDays: 1 }
+      ]
+    }
+  });
+  assert(badJoint.status === 400, "Não permite modalidade duplicada na mesma maquininha");
+  const foreignJoint = await request("/finance-ops/card-fees", { token: tokenB });
+  assert(foreignJoint.data.rules.length === 0, "Maquininhas agrupadas isoladas entre empresas");
   const otherRules = await request("/finance-ops/card-fees", { token: tokenB });
   assert(otherRules.status === 200 && otherRules.data.rules.length === 0, "Configuração de cartão não vaza entre empresas");
   const forecast = await request("/finance-ops/card-forecast?month=2026-12", { token: tokenA });
@@ -312,6 +339,20 @@ try {
   assert(preview.status === 200 && preview.data.documentType === "NON_FISCAL_PREVIEW" &&
     preview.data.fiscalEmissionEnabled === false && preview.data.receiptWidth === 58 &&
     preview.data.sale.total === 20, "Prévia não fiscal usa dados da venda sem emitir nota");
+  const simulation = await request("/fiscal/nfe/simulate", { token: tokenA, method: "POST", body: {
+    saleId: sale.data.sale.id,
+    recipient: {
+      name: "Consumidor de teste", taxId: "12345678909", street: "Rua Teste", number: "10",
+      district: "Centro", city: "São Paulo", state: "SP", postalCode: "01001000", cityIbgeCode: "3550308"
+    }
+  } });
+  assert(simulation.status === 200 && simulation.data.documentType === "NFE_55_DRAFT" &&
+    simulation.data.mode === "LOCAL_MOCK" && simulation.data.canTransmit === false,
+    "Simulação NF-e nunca transmite nem se apresenta como nota fiscal");
+  const foreignSimulation = await request("/fiscal/nfe/simulate", { token: tokenB, method: "POST", body: {
+    saleId: sale.data.sale.id, recipient: { name: "Teste", taxId: "12345678909" }
+  } });
+  assert(foreignSimulation.status === 404, "Não simula venda de outra empresa");
   const previewOtherTenant = await request(`/fiscal/sales/${sale.data.sale.id}/preview`, { token: tokenB });
   assert(previewOtherTenant.status === 404, "Não expõe comprovantes entre empresas");
 
