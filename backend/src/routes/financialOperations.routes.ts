@@ -358,9 +358,11 @@ financialOperationsRoutes.put("/card-machines", async (req: AuthenticatedRequest
   const name = req.body?.providerName;
   const modalities = req.body?.modalities;
   const makeDefault = req.body?.makeDefault === true;
+  const replaceModalities = req.body?.replaceModalities === true;
   if (typeof name !== "string" || !name.trim() || name.trim().length > 120 ||
       !Array.isArray(modalities) || modalities.length < 1 || modalities.length > 3 ||
-      (req.body?.makeDefault !== undefined && typeof req.body.makeDefault !== "boolean")) {
+      (req.body?.makeDefault !== undefined && typeof req.body.makeDefault !== "boolean") ||
+      (req.body?.replaceModalities !== undefined && typeof req.body.replaceModalities !== "boolean")) {
     return res.status(400).json({ message: "Informe a maquininha e ao menos uma modalidade." });
   }
   const seen = new Set<string>();
@@ -401,6 +403,27 @@ financialOperationsRoutes.put("/card-machines", async (req: AuthenticatedRequest
           }
         });
         saved.push(rule);
+      }
+      if (replaceModalities) {
+        // Uma edição substitui as modalidades habilitadas da mesma maquininha.
+        // Regras antigas ficam inativas, preservando o histórico.
+        const removed = await tx.cardFeeRule.findMany({
+          where: { marketId, providerName: name.trim(), paymentMethod: { notIn: [...seen] }, active: true }
+        });
+        for (const outdated of removed) {
+          await tx.cardFeeRule.update({
+            where: { id: outdated.id }, data: { active: false, isDefault: false }
+          });
+          if (outdated.isDefault) {
+            const replacement = await tx.cardFeeRule.findFirst({
+              where: { marketId, paymentMethod: outdated.paymentMethod, active: true, id: { not: outdated.id } },
+              orderBy: { createdAt: "asc" }
+            });
+            if (replacement) await tx.cardFeeRule.update({
+              where: { id: replacement.id }, data: { isDefault: true }
+            });
+          }
+        }
       }
       await audit(tx, marketId, req.user!.userId, "CONFIGURE_MACHINE", "CARD_FEE", marketId,
         name.trim() + " [" + [...seen].join(",") + "]");
