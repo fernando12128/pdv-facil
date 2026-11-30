@@ -182,8 +182,10 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
     idempotencyHash = createHash("sha256").update(JSON.stringify({
       customerName: customerName ? String(customerName).trim() : null,
       paymentMethod: normalizedPaymentMethod,
-      fiscalDocumentType,
-      recipientTaxId: recipientTaxId || null,
+      ...(fiscalDocumentType !== "NONE" || recipientTaxId ? {
+        fiscalDocumentType,
+        recipientTaxId: recipientTaxId || null
+      } : {}),
       discount: Math.round(parsedDiscount * 100),
       cashSessionId,
       items: normalizedItems,
@@ -402,7 +404,8 @@ salesRoutes.patch("/:id/cancel", async (req: AuthenticatedRequest, res) => {
 
       const changed = await tx.productSale.updateMany({
         where: { id: current.id, marketId: req.user!.marketId, status: "COMPLETED" },
-        data: { status: "CANCELLED", cancelledAt: new Date(), cancellationReason: reason },
+        data: { status: "CANCELLED", cancelledAt: new Date(), cancellationReason: reason,
+          ...(current.fiscalStatus === "AWAITING_INTEGRATION" ? { fiscalStatus: "CANCELLED_NOT_EMITTED" } : {}) },
       });
       if (changed.count !== 1) throw new HttpError(409, "A venda já foi cancelada.");
 
