@@ -145,3 +145,85 @@ fiscalRoutes.get("/sales/:saleId/preview", async (req: AuthenticatedRequest, res
     receiptWidth: settings?.receiptWidth || 80
   });
 });
+
+// Pré-homologação local NF-e (modelo 55). Não assina, não transmite e não cria uma NF-e.
+// Permite validar o cadastro e inspecionar um rascunho de dados antes de contratar a Focus.
+fiscalRoutes.post("/nfe/simulate", async (req: AuthenticatedRequest, res) => {
+  if (!canManage(req)) return res.status(403).json({ message: "Apenas administradores podem simular NF-e." });
+  const marketId = req.user!.marketId;
+  const saleId = req.body?.saleId;
+  const recipient = req.body?.recipient;
+  if (typeof saleId !== "string" || !saleId || !recipient ||
+      typeof recipient !== "object" || Array.isArray(recipient)) {
+    return res.status(400).json({ message: "Informe uma venda e os dados do destinatário." });
+  }
+  const recipientFields = ["name", "taxId", "street", "number", "district", "city", "state", "postalCode", "cityIbgeCode"] as const;
+  for (const key of recipientFields) {
+    if (recipient[key] !== undefined && (typeof recipient[key] !== "string" || recipient[key].length > 160)) {
+      return res.status(400).json({ message: "Campo do destinatário inválido: " + key });
+    }
+  }
+  const sale = await prisma.productSale.findFirst({
+    where: { id: saleId, marketId, status: "COMPLETED" }, include: { items: true }
+  });
+  if (!sale) return res.status(404).json({ message: "Venda concluída não encontrada nesta empresa." });
+  const [settings, products] = await Promise.all([
+    prisma.fiscalSettings.findUnique({ where: { marketId } }),
+    prisma.product.findMany({ where: { marketId, id: { in: sale.items.map(i => i.productId) } },
+      select: { id: true, ncm: true, cfop: true, cest: true, fiscalUnit: true, originCode: true, taxSituation: true } })
+  ]);
+  const errors: string[] = [];
+  for (const [key, label] of [
+    ["cnpj", "CNPJ do emitente"], ["legalName", "razão social do emitente"],
+    ["stateRegistration", "inscrição estadual"], ["taxRegime", "regime tributário"],
+    ["stateCode", "UF do emitente"], ["cityIbgeCode", "IBGE do emitente"],
+    ["street", "logradouro do emitente"], ["streetNumber", "número do emitente"],
+    ["district", "bairro do emitente"], ["postalCode", "CEP do emitente"]
+  ] as const) if (!settings?.[key]) errors.push("Falta " + label + ".");
+  const taxId = digits(String(recipient.taxId || ""));
+  if (![11, 14].includes(taxId.length)) errors.push("Destinatário: informe CPF (11 dígitos) ou CNPJ (14 dígitos).");
+  for (const key of recipientFields) if (key !== "taxId" && !recipient[key]?.trim())
+    errors.push("Destinatário: falta " + key + ".");
+  if (recipient.state && !/^[A-Z]{2}$/.test(recipient.state.toUpperCase()))
+    errors.push("Destinatário: UF inválida.");
+  if (recipient.cityIbgeCode && !/^\d{7}$/.test(recipient.cityIbgeCode))
+    errors.push("Destinatário: código IBGE deve ter 7 dígitos.");
+  if (recipient.postalCode && !/^\d{8}$/.test(digits(recipient.postalCode)))
+    errors.push("Destinatário: CEP inválido.");
+  const byId = new Map(products.map(item => [item.id, item]));
+  for (const item of sale.items) {
+    const product = byId.get(item.productId);
+    for (const [key, label] of [
+      ["ncm", "NCM"], ["cfop", "CFOP"], ["taxSituation", "CST/CSOSN"],
+      ["originCode", "origem"], ["fiscalUnit", "unidade"]
+    ] as const) if (!product?.[key]) errors.push(item.productName + ": falta " + label + ".");
+  }
+  // O JSON abaixo é deliberadamente parcial. Tributação e regras NF-e são complexas;
+  // não enviar esta prévia para a Focus sem validação do contador e montagem completa.
+  const preview = {
+    natureza_operacao: "Venda de mercadorias (rascunho)",
+    tipo_documento: 1,
+    finalidade_emissao: 1,
+    cnpj_emitente: settings?.cnpj || null,
+    nome_emitente: settings?.legalName || null,
+    uf_emitente: settings?.stateCode || null,
+    nome_destinatario: recipient.name || null,
+    ...(taxId.length === 11 ? { cpf_destinatario: taxId } : { cnpj_destinatario: taxId }),
+    valor_produtos: sale.subtotal,
+    valor_desconto: sale.discount,
+    valor_total: sale.total,
+    items: sale.items.map((item, index) => ({
+      numero_item: index + 1, nome_produto: item.productName,
+      quantidade_comercial: item.quantity, valor_unitario_comercial: item.unitPrice,
+      valor_bruto: item.total,
+      codigo_ncm: byId.get(item.productId)?.ncm || null,
+      cfop: byId.get(item.productId)?.cfop || null,
+      codigo_situacao_tributaria: byId.get(item.productId)?.taxSituation || null
+    }))
+  };
+  return res.json({
+    mode: "LOCAL_MOCK", documentType: "NFE_55_DRAFT",
+    canTransmit: false, validBasicData: errors.length === 0, errors, preview,
+    notice: "SIMULAÇÃO LOCAL, SEM VALIDADE FISCAL. Não testa assinatura, impostos, Focus NFe ou autorização SEFAZ. Dados parciais; validação contábil e integração A1 obrigatórias."
+  });
+});
