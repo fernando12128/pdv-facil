@@ -395,7 +395,7 @@ export default function PDVPage({ onNavigate }: Props) {
                 <input className="customer-input" inputMode="numeric"
                   aria-label={fiscalDocumentType === "NFE" ? "CPF ou CNPJ do destinatário (obrigatório)" : "CPF ou CNPJ do consumidor (opcional)"}
                   placeholder={fiscalDocumentType === "NFE" ? "CPF/CNPJ do destinatário (obrigatório)" : "CPF/CNPJ no cupom (opcional)"}
-                  value={recipientTaxId.replace(/^(\d{2})(\d)/,"$1.$2").replace(/^(\d{2})\.(\d{3})(\d)/,"$1.$2.$3").replace(/(\d{3})(\d)/,"$1/$2").replace(/(\d{4})(\d)/,"$1-$2")}
+                  value={recipientTaxId}
                   onChange={event => setRecipientTaxId(event.target.value.replace(/\D/g, "").slice(0, 14))} />
               </>}
             </div>
