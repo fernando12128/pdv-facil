@@ -329,10 +329,49 @@ try {
     registerKey: "PIX-TEST", openingAmount: 0
   } });
   assert(cashSession.status === 201, "Caixa de teste aberto");
+  const invalidFiscalSale = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "fiscal-without-recipient",
+    fiscalDocumentType: "NFE", items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(invalidFiscalSale.status === 400, "NF-e exige nome e CPF/CNPJ antes de finalizar a venda");
+  const invalidDoc = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "fiscal-invalid-model", fiscalDocumentType: "INVALID",
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(invalidDoc.status === 400, "Rejeita modelo de documento desconhecido");
+  const fiscalSale = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "sale-nfce-intent-test", fiscalDocumentType: "NFCE",
+    recipientTaxId: "12345678909",
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(fiscalSale.status === 201 && fiscalSale.data.sale.fiscalDocumentType === "NFCE" &&
+    fiscalSale.data.sale.fiscalStatus === "AWAITING_INTEGRATION" &&
+    fiscalSale.data.sale.recipientTaxId === "12345678909",
+    "Escolha de cupom fiscal registrada sem transmitir documento");
+  const fiscalRepeat = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "sale-nfce-intent-test", fiscalDocumentType: "NFCE",
+    recipientTaxId: "12345678909",
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(fiscalRepeat.status === 200 && fiscalRepeat.data.sale.id === fiscalSale.data.sale.id,
+    "Nova opção fiscal mantém idempotência da venda");
+  const nfceChangedChoice = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "sale-nfce-intent-test", fiscalDocumentType: "NFE",
+    customerName: "Teste", recipientTaxId: "12345678909",
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(nfceChangedChoice.status === 409, "Não reutiliza chave com outro documento fiscal");
   const sale = await request("/sales", { token: tokenA, method: "POST", body: {
     paymentMethod: "PIX", cashSessionId: cashSession.data.session.id, idempotencyKey: "sale-pix-finance-test",
     items: [{ productId: product.data.product.id, quantity: 1 }]
   } });
+  assert(sale.status === 201 && sale.data.sale.fiscalDocumentType === "NONE" &&
+    sale.data.sale.fiscalStatus === "NOT_REQUESTED", "Venda sem documento permanece não fiscal");
   assert(sale.status === 201 && sale.data.sale.total === 20 && sale.data.sale.items[0].costAtSale > 0,
     "Venda Pix guarda custo histórico para DRE");
   const preview = await request(`/fiscal/sales/${sale.data.sale.id}/preview`, { token: tokenA });
