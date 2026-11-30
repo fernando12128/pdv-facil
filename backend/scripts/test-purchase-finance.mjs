@@ -304,6 +304,42 @@ try {
   assert(jointList.data.rules.filter(rule => rule.providerName === "Maquininha três funções").length === 3 &&
     jointList.data.rules.filter(rule => rule.paymentMethod === "DEBIT" && rule.isDefault).length === 1,
     "Uma maquininha é agrupada sem substituir padrão de outra");
+  const changedMachine = await request("/finance-ops/card-machines", {
+    token: tokenA, method: "PUT", body: {
+      providerName: "Maquininha três funções", replaceModalities: true, makeDefault: false,
+      modalities: [
+        { paymentMethod: "CREDIT", feePercent: 2.1, settlementDays: 15 },
+        { paymentMethod: "PIX", feePercent: 0.5, settlementDays: 0 }
+      ]
+    }
+  });
+  assert(changedMachine.status === 200 && changedMachine.data.rules.length === 2,
+    "Edição aceita apenas modalidades selecionadas");
+  const afterMachineEdit = await request("/finance-ops/card-fees", { token: tokenA });
+  const editedRates = afterMachineEdit.data.rules.filter(rule => rule.providerName === "Maquininha três funções");
+  assert(editedRates.length === 3 &&
+    editedRates.find(rule => rule.paymentMethod === "CREDIT")?.feeBps === 210 &&
+    editedRates.find(rule => rule.paymentMethod === "CREDIT")?.settlementDays === 15 &&
+    editedRates.find(rule => rule.paymentMethod === "PIX")?.feeBps === 50 &&
+    editedRates.find(rule => rule.paymentMethod === "DEBIT")?.active === false,
+    "Edição atualiza as taxas e desativa a modalidade desmarcada sem excluir histórico");
+  assert(afterMachineEdit.data.rules.filter(rule => rule.paymentMethod === "DEBIT" && rule.active && rule.isDefault).length === 1,
+    "Desativar modalidade não deixa duas maquininhas padrão");
+  const reenableMachine = await request("/finance-ops/card-machines", {
+    token: tokenA, method: "PUT", body: {
+      providerName: "Maquininha três funções", replaceModalities: true,
+      modalities: [
+        { paymentMethod: "CREDIT", feePercent: 2.1, settlementDays: 15 },
+        { paymentMethod: "DEBIT", feePercent: 1.15, settlementDays: 1 },
+        { paymentMethod: "PIX", feePercent: 0.5, settlementDays: 0 }
+      ]
+    }
+  });
+  assert(reenableMachine.status === 200, "Edição pode reativar modalidade");
+  const afterReenable = await request("/finance-ops/card-fees", { token: tokenA });
+  assert(afterReenable.data.rules.find(rule =>
+    rule.providerName === "Maquininha três funções" && rule.paymentMethod === "DEBIT")?.active === true,
+    "Reativação de modalidade persiste");
   const badJoint = await request("/finance-ops/card-machines", {
     token: tokenA, method: "PUT", body: {
       providerName: "Inválida", modalities: [
