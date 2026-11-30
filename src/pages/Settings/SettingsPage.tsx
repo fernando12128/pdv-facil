@@ -4,6 +4,7 @@ import type { AppPage } from "../../components/Sidebar/Sidebar";
 import { managementService } from "../../services/managementService";
 import BankConnectionsSettings from "./BankConnectionsSettings";
 import FiscalSettingsPanel from "./FiscalSettingsPanel";
+import "./SettingsPage.css";
 
 type Props = { onLogout: () => void; onNavigate: (page: AppPage) => void };
 
