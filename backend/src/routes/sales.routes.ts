@@ -406,6 +406,58 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
   }
 });
 
+// Escolha fiscal após a finalização financeira. Ainda não há emissão/SEFAZ.
+salesRoutes.patch("/:id/fiscal-choice", async (req: AuthenticatedRequest, res) => {
+  if (!req.user) return res.status(401).json({ message: "Não autenticado." });
+  const fiscalDocumentType = req.body?.fiscalDocumentType;
+  const recipientTaxId = String(req.body?.recipientTaxId ?? "").replace(/\D/g, "");
+  const customerName = req.body?.customerName;
+  if (!["NONE", "NFCE", "NFE"].includes(fiscalDocumentType) ||
+      (recipientTaxId && ![11, 14].includes(recipientTaxId.length)) ||
+      (customerName != null && (typeof customerName !== "string" || customerName.length > 160)) ||
+      (fiscalDocumentType === "NFE" && (!recipientTaxId || !String(customerName || "").trim()))) {
+    return res.status(400).json({ message: "Documento fiscal ou identificação do destinatário inválidos." });
+  }
+  try {
+    const updated = await prisma.$transaction(async tx => {
+      const current = await tx.productSale.findFirst({
+        where: { id: req.params.id, marketId: req.user!.marketId }
+      });
+      if (!current) return { status: 404, message: "Venda não encontrada." };
+      if (current.status !== "COMPLETED") return { status: 409, message: "Venda cancelada não permite alterar documento." };
+      if (!["NOT_REQUESTED", "AWAITING_INTEGRATION"].includes(current.fiscalStatus)) {
+        return { status: 409, message: "Documento fiscal já processado não pode ser alterado." };
+      }
+      const customer = current.customerId
+        ? await tx.customer.findFirst({ where: { id: current.customerId, marketId: req.user!.marketId } })
+        : null;
+      const registered = String(customer?.document || "").replace(/\D/g, "");
+      if (registered && recipientTaxId && registered !== recipientTaxId)
+        return { status: 400, message: "Documento diferente do cliente cadastrado." };
+      const claimed = await tx.productSale.updateMany({
+        where: { id: current.id, marketId: req.user!.marketId, status: "COMPLETED",
+          fiscalStatus: { in: ["NOT_REQUESTED", "AWAITING_INTEGRATION"] } },
+        data: {
+          fiscalDocumentType,
+          fiscalStatus: fiscalDocumentType === "NONE" ? "NOT_REQUESTED" : "AWAITING_INTEGRATION",
+          recipientTaxId: recipientTaxId || null,
+          customerName: customer?.name || (typeof customerName === "string" ? customerName.trim() || null : current.customerName)
+        }
+      });
+      if (claimed.count !== 1) return { status: 409, message: "Documento fiscal alterado simultaneamente." };
+      return { status: 200, sale: await tx.productSale.findFirst({
+        where: { id: current.id, marketId: req.user!.marketId },
+        include: { items: true }
+      }) };
+    });
+    if (updated.status !== 200) return res.status(updated.status).json({ message: updated.message });
+    return res.json({ sale: updated.sale, message: "Preferência fiscal registrada sem emissão." });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: "Erro ao registrar a preferência fiscal." });
+  }
+});
+
 salesRoutes.patch("/:id/cancel", async (req: AuthenticatedRequest, res) => {
   if (!req.user) return res.status(401).json({ message: "Não autenticado." });
   const reason = String(req.body.reason || "").trim();
