@@ -74,6 +74,29 @@ try {
     name: "Produto Teste", salePrice: 20, cost: 10, stock: 5
   } });
   assert(product.status === 201, "Produto criado");
+
+  const favoriteOn = await request(`/products/${product.data.product.id}/pdv-favorite`, {
+    token: tokenA, method: "PATCH", body: { isFavorite: true }
+  });
+  assert(favoriteOn.status === 200 && favoriteOn.data.product.isPdvFavorite === true &&
+    favoriteOn.data.product.isFeatured === false, "Favorito do PDV sem alterar destaques da loja online");
+  const favoriteList = await request("/products", { token: tokenA });
+  assert(favoriteList.data.products.find(item => item.id === product.data.product.id)?.isPdvFavorite === true,
+    "Favoritos persistem na listagem após atualização");
+  const foreignFavorite = await request(`/products/${product.data.product.id}/pdv-favorite`, {
+    token: tokenB, method: "PATCH", body: { isFavorite: false }
+  });
+  assert(foreignFavorite.status === 404, "Empresa diferente não altera favorito do PDV");
+  const invalidFavorite = await request(`/products/${product.data.product.id}/pdv-favorite`, {
+    token: tokenA, method: "PATCH", body: { isFavorite: "sim" }
+  });
+  assert(invalidFavorite.status === 400, "Favorito exige valor booleano");
+  const favoriteOff = await request(`/products/${product.data.product.id}/pdv-favorite`, {
+    token: tokenA, method: "PATCH", body: { isFavorite: false }
+  });
+  assert(favoriteOff.status === 200 && favoriteOff.data.product.isPdvFavorite === false,
+    "Remover favorito mantém produto disponível");
+
   const withStock = await request(`/products/${product.data.product.id}`, { token: tokenA, method: "DELETE" });
   assert(withStock.status === 409, "Exclusão de produto com estoque é bloqueada");
   const disposable = await request("/products", { token: tokenA, method: "POST", body: {
