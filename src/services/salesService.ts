@@ -73,6 +73,15 @@ export function createSaleRequest(data: CreateSaleData) {
   });
 }
 
+export function setSaleFiscalChoiceRequest(id: string, data: {
+  fiscalDocumentType: "NONE" | "NFCE" | "NFE";
+  customerName?: string; recipientTaxId?: string;
+}) {
+  return apiRequest<SaleResponse>(`/sales/${encodeURIComponent(id)}/fiscal-choice`, {
+    method: "PATCH", token: getToken(), body: data
+  });
+}
+
 export function getSaleRequest(id: string) {
   return apiRequest<SaleResponse>(`/sales/${id}`, {
     method: "GET",
