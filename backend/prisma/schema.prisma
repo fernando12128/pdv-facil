@@ -171,6 +171,7 @@ model ProductSale {
   @@index([createdAt])
   @@unique([marketId, idempotencyKey])
   @@index([customerId])
+  @@index([terminalRuleId])
 }
 
 model SaleItem {
