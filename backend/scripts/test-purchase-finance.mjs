@@ -383,6 +383,8 @@ try {
   const seed = new Database(dbPath);
   seed.prepare('INSERT INTO "PaymentSetting" ("id","marketId","type","isEnabled","createdAt","updatedAt") VALUES (?,?,?,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)')
     .run("payment-pix-test", tenantId, "PIX");
+  seed.prepare('INSERT INTO "PaymentSetting" ("id","marketId","type","isEnabled","createdAt","updatedAt") VALUES (?,?,?,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)')
+    .run("payment-debit-test", tenantId, "DEBIT");
   seed.close();
   const cashSession = await request("/cash-sessions/open", { token: tokenA, method: "POST", body: {
     registerKey: "PIX-TEST", openingAmount: 0
