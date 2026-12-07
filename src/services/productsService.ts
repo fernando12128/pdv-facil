@@ -31,6 +31,7 @@ export type Product = {
   description?: string | null;
   imageUrl?: string | null;
   isFeatured: boolean;
+  isPdvFavorite?: boolean;
   allowPickup: boolean;
   allowDelivery: boolean;
 
@@ -102,6 +103,12 @@ export function updateProductRequest(id: string, data: CreateProductData) {
     method: "PUT",
     token: getToken(),
     body: data,
+  });
+}
+
+export function setPdvProductFavoriteRequest(id: string, isFavorite: boolean) {
+  return apiRequest<ProductResponse>(`/products/${encodeURIComponent(id)}/pdv-favorite`, {
+    method: "PATCH", token: getToken(), body: { isFavorite }
   });
 }
 
