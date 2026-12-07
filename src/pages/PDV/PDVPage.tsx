@@ -318,6 +318,8 @@ export default function PDVPage({ onNavigate }: Props) {
         customerName,
         ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
         paymentMethod,
+        ...(chosenTerminal && electronicPayment ? { terminalRuleId: chosenTerminal.id } : {}),
+        manualPaymentConfirmed: true,
         discount: validDiscount,
         items: cart.map((item) => ({ productId: item.product.id, quantity: item.quantity })),
       };
