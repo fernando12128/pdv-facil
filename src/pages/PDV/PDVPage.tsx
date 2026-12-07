@@ -32,6 +32,7 @@ import {
 import {
   managementService,
   type PaymentSetting,
+  type Customer,
 } from "../../services/managementService";
 import CashClosingFlow, {
   CashClosingDetailsModal,
@@ -57,6 +58,9 @@ export default function PDVPage({ onNavigate }: Props) {
   const [session, setSession] = useState<CashSession | null>(null);
   const [search, setSearch] = useState("");
   const [customerName, setCustomerName] = useState("");
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
+  const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
   const [fiscalDocumentType, setFiscalDocumentType] = useState<"NONE" | "NFCE" | "NFE">("NONE");
   const [recipientTaxId, setRecipientTaxId] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("Dinheiro");
@@ -88,16 +92,18 @@ export default function PDVPage({ onNavigate }: Props) {
     try {
       setLoading(true);
       const token = localStorage.getItem("pdv_facil_token");
-      const [current, currentUser, paymentResponse, historyResponse, openResponse] = await Promise.all([
+      const [current, currentUser, paymentResponse, historyResponse, openResponse, customerResponse] = await Promise.all([
         getCurrentCashSession(registerKey),
         token ? meRequest(token) : Promise.resolve(null),
         managementService.payments.list(),
         listCashSessionHistory(),
         listOpenCashSessions(),
+        managementService.customers.list(),
       ]);
       setSession(current.session);
       setHistory(historyResponse.sessions);
       setOpenSessions(openResponse.sessions);
+      setCustomers(customerResponse.customers);
       setUser(currentUser?.user || null);
       const enabledPayments = paymentResponse.paymentSettings.filter(
         (item) => item.isEnabled
@@ -123,11 +129,27 @@ export default function PDVPage({ onNavigate }: Props) {
       .toLowerCase().includes(search.toLowerCase())
   ), [products, search]);
   const favoriteProducts = useMemo(() => products.filter(product => product.isPdvFavorite).sort((a, b) => a.name.localeCompare(b.name, "pt-BR")), [products]);
+  const selectedCustomer = customers.find(customer => customer.id === selectedCustomerId) || null;
+  const matchingCustomers = useMemo(() => {
+    const query = customerName.trim().toLocaleLowerCase("pt-BR");
+    if (query.length < 2) return [];
+    const digits = query.replace(/\D/g, "");
+    return customers.filter(customer => {
+      const name = customer.name.toLocaleLowerCase("pt-BR");
+      return name.includes(query) ||
+        (digits.length >= 3 && [customer.phone, customer.document].some(field =>
+          String(field || "").replace(/\D/g, "").includes(digits)));
+    }).slice(0, 7);
+  }, [customers, customerName]);
   const subtotal = cart.reduce((sum, item) => sum + item.product.salePrice * item.quantity, 0);
   const validDiscount = Math.max(0, Number(discount) || 0);
   const total = Math.max(0, subtotal - validDiscount);
   const discountExceedsSubtotal = validDiscount > subtotal;
-  const missingFiscalRecipient = fiscalDocumentType === "NFE" && (!customerName.trim() || ![11, 14].includes(recipientTaxId.length));
+  const registeredDocument = selectedCustomer?.document?.replace(/\D/g, "") || "";
+  const documentConflict = Boolean(selectedCustomer && registeredDocument && recipientTaxId &&
+    registeredDocument !== recipientTaxId);
+  const missingFiscalRecipient = fiscalDocumentType === "NFE" &&
+    (!customerName.trim() || ![11, 14].includes(recipientTaxId.length));
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   function quantity(id: string) {
@@ -181,6 +203,8 @@ export default function PDVPage({ onNavigate }: Props) {
   function clear() {
     setCart([]);
     setCustomerName("");
+    setSelectedCustomerId(null);
+    setCustomerPickerOpen(false);
     setFiscalDocumentType("NONE");
     setRecipientTaxId("");
     setPaymentMethod(payments.length ? paymentLabels[payments[0].type] : "Dinheiro");
@@ -237,6 +261,10 @@ export default function PDVPage({ onNavigate }: Props) {
 
   async function finishSale() {
     if (!cart.length) return;
+    if (documentConflict) {
+      setError("O CPF/CNPJ do documento fiscal não corresponde ao cadastro do cliente selecionado.");
+      return;
+    }
     if (missingFiscalRecipient) {
       setError("Para preparar NF-e, informe nome e CPF/CNPJ do destinatário.");
       return;
@@ -258,6 +286,7 @@ export default function PDVPage({ onNavigate }: Props) {
       const saleData = {
         cashSessionId: session!.id,
         customerName,
+        ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
         fiscalDocumentType,
         recipientTaxId,
         paymentMethod,
@@ -427,7 +456,43 @@ export default function PDVPage({ onNavigate }: Props) {
             <h2>Finalizar venda</h2>
           <div className="cart-footer">
             <div className="cart-divider" />
-            <input className="customer-input" placeholder={fiscalDocumentType === "NFE" ? "Nome / razão social do destinatário (obrigatório)" : "Cliente (opcional)"} value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
+            <div className="pdv-customer-box">
+              <label htmlFor="pdv-customer-search">Cliente da venda (opcional)</label>
+              <input id="pdv-customer-search" className="customer-input" autoComplete="off"
+                placeholder="Pesquisar por nome, telefone ou CPF/CNPJ" value={customerName}
+                onFocus={() => setCustomerPickerOpen(true)}
+                onChange={e => {
+                  setCustomerName(e.target.value); setSelectedCustomerId(null);
+                  setCustomerPickerOpen(true);
+                }} />
+              {selectedCustomer ? <div className="pdv-customer-confirmed" role="status">
+                <span><strong>✓ Cliente selecionado: {selectedCustomer.name}</strong>
+                  <small>{selectedCustomer.document ? `Documento: ${selectedCustomer.document}` : "Cadastro sem CPF/CNPJ"}
+                    {selectedCustomer.phone ? ` • Tel.: ${selectedCustomer.phone}` : ""}</small></span>
+                <button type="button" onClick={() => {
+                  setSelectedCustomerId(null); setCustomerName(""); setCustomerPickerOpen(false);
+                }}>Trocar</button>
+              </div> : customerPickerOpen && customerName.trim().length >= 2 ? <div className="pdv-customer-options">
+                {matchingCustomers.map(customer => <button type="button" key={customer.id}
+                  onClick={() => {
+                    setSelectedCustomerId(customer.id);
+                    setCustomerName(customer.name);
+                    setCustomerPickerOpen(false);
+                    if (fiscalDocumentType !== "NONE" && customer.document) {
+                      setRecipientTaxId(customer.document.replace(/\D/g, "").slice(0, 14));
+                    }
+                  }}>
+                  <strong>{customer.name}</strong>
+                  <small>{customer.document ? `CPF/CNPJ: ${customer.document}` : "Sem documento"}
+                    {customer.phone ? ` • ${customer.phone}` : ""}</small>
+                </button>)}
+                {!matchingCustomers.length && <p>Nenhum cliente encontrado. É possível vender sem cadastro.</p>}
+                <button type="button" className="pdv-customer-close" onClick={() => setCustomerPickerOpen(false)}>Fechar busca</button>
+              </div> : null}
+              {!selectedCustomer && customerName.trim().length > 0 && <small className="pdv-customer-tip">
+                Nome digitado livremente: não está vinculado à tabela de Clientes. Selecione um resultado para associar.
+              </small>}
+            </div>
             <div className="pdv-fiscal-checkout">
               <label htmlFor="fiscal-document-type">Documento da venda</label>
               <select id="fiscal-document-type" value={fiscalDocumentType}
@@ -446,13 +511,14 @@ export default function PDVPage({ onNavigate }: Props) {
                   placeholder={fiscalDocumentType === "NFE" ? "CPF/CNPJ do destinatário (obrigatório)" : "CPF/CNPJ no cupom (opcional)"}
                   value={recipientTaxId}
                   onChange={event => setRecipientTaxId(event.target.value.replace(/\D/g, "").slice(0, 14))} />
+                {documentConflict && <small className="cart-validation-error">CPF/CNPJ diferente do cadastro selecionado. Confira antes de finalizar.</small>}
               </>}
             </div>
             <div className="cart-row-inputs"><label className="select-wrapper"><select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>{(payments.length ? payments : [{ id: "cash", type: "CASH", isEnabled: true } as PaymentSetting]).map((item) => <option key={item.type}>{paymentLabels[item.type]}</option>)}</select><ChevronDown /></label><input className={discountExceedsSubtotal ? "input-invalid" : ""} aria-label="Desconto em reais" title="Desconto em reais" type="number" min="0" max={subtotal || undefined} step="0.01" placeholder="Desconto (R$)" value={discount} onChange={(e) => setDiscount(e.target.value)} /></div>
             {discountExceedsSubtotal && <p className="cart-validation-error">O desconto não pode ser maior que o subtotal.</p>}
             <div className="subtotal-row"><span>Subtotal</span><span>{brl(subtotal)}</span></div>
             <div className="total-row"><strong>Total</strong><strong>{brl(total)}</strong></div>
-            <div className="cart-actions"><button className="clear-button" onClick={clear}><Trash2 /> Limpar</button><button className="finish-button" disabled={!cart.length || saving || discountExceedsSubtotal || total <= 0 || missingFiscalRecipient} onClick={finishSale}>{saving ? "Finalizando..." : "Finalizar"}</button></div>
+            <div className="cart-actions"><button className="clear-button" onClick={clear}><Trash2 /> Limpar</button><button className="finish-button" disabled={!cart.length || saving || discountExceedsSubtotal || total <= 0 || missingFiscalRecipient || documentConflict} onClick={finishSale}>{saving ? "Finalizando..." : "Finalizar"}</button></div>
           </div>
           </section>
         </div>
