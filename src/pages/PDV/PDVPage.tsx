@@ -432,23 +432,17 @@ export default function PDVPage({ onNavigate }: Props) {
                     </div>;
                   })}</div>}
               </div>
-              <aside className="pdv-favorites-panel" aria-label="Produtos favoritos">
-                <h2><Star size={17} fill="currentColor" /> Favoritos</h2>
-                {!favoriteProducts.length ? <p className="pdv-favorites-empty">Clique na ☆ dos produtos para adicioná-los aqui.</p>
+              <div className="pdv-favorites-panel" aria-label="Atalhos de produtos favoritos">
+                <div className="pdv-favorites-title"><Star size={15} fill="currentColor" /><span>Favoritos</span><small>Atalhos rápidos</small></div>
+                {favoriteProducts.length === 0 ? <p className="pdv-favorites-empty">Use a estrela nos produtos para criar seus atalhos.</p>
                   : <div className="pdv-favorites-list">{favoriteProducts.map(product => {
                     const blocked = !product.allowBackorder && (product.stock <= 0 || quantity(product.id) >= product.stock);
-                    return <div className="pdv-favorite-item" key={product.id}>
-                      <button type="button" className="pdv-favorite-add" disabled={blocked}
-                        onClick={() => add(product)} aria-label={`Adicionar favorito ${product.name}`}>
-                        <span>{product.name}</span><strong>{brl(product.salePrice)}</strong>
-                      </button>
-                      <button type="button" className="pdv-favorite-remove" disabled={favoriteBusyId !== null}
-                        onClick={() => void toggleFavorite(product)} title="Remover dos favoritos" aria-label={`Remover ${product.name} dos favoritos`}>
-                        <Star size={15} fill="currentColor" />
-                      </button>
-                    </div>;
+                    return <button type="button" className="pdv-favorite-add" key={product.id}
+                      disabled={blocked} onClick={() => add(product)} title={product.name}>
+                      <span>{product.name}</span><strong>{brl(product.salePrice)}</strong>
+                    </button>;
                   })}</div>}
-              </aside>
+              </div>
             </div>
           </section>
 
