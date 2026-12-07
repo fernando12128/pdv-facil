@@ -147,6 +147,9 @@ model ProductSale {
   fiscalStatus String @default("NOT_REQUESTED")
   recipientTaxId String?
   paymentMethod String
+  terminalRuleId String?
+  terminalProviderName String?
+  paymentConfirmationMode String @default("LEGACY_UNVERIFIED")
   discount      Float      @default(0)
   subtotal      Float
   total         Float
