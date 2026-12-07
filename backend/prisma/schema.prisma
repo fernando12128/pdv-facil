@@ -141,6 +141,8 @@ model ProductSale {
   userId        String
   cashSessionId String?
   customerName  String?
+  customerId String?
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
   fiscalDocumentType String @default("NONE")
   fiscalStatus String @default("NOT_REQUESTED")
   recipientTaxId String?
@@ -165,6 +167,7 @@ model ProductSale {
   @@index([cashSessionId])
   @@index([createdAt])
   @@unique([marketId, idempotencyKey])
+  @@index([customerId])
 }
 
 model SaleItem {
@@ -305,6 +308,7 @@ model Customer {
   updatedAt DateTime @updatedAt
 
   market Market @relation(fields: [marketId], references: [id])
+  sales ProductSale[]
 
   @@index([marketId])
 }
