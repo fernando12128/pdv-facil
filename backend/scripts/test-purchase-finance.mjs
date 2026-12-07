@@ -388,6 +388,52 @@ try {
     registerKey: "PIX-TEST", openingAmount: 0
   } });
   assert(cashSession.status === 201, "Caixa de teste aberto");
+  const registeredCustomer = await request("/management/customers", {
+    token: tokenA, method: "POST", body: {
+      name: "Ana Compradora", phone: "11999991111",
+      email: "ana@example.test", document: "123.456.789-09"
+    }
+  });
+  assert(registeredCustomer.status === 201, "Cliente pode ser cadastrado na área administrativa");
+  const customerId = registeredCustomer.data.customer.id;
+  const foreignCustomerSale = await request("/sales", {
+    token: tokenB, method: "POST", body: {
+      paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+      idempotencyKey: "customer-from-another-tenant",
+      customerId, items: [{ productId: product.data.product.id, quantity: 1 }]
+    }
+  });
+  assert(foreignCustomerSale.status === 404, "Outra empresa não pode vincular cliente alheio");
+  const wrongRecipient = await request("/sales", {
+    token: tokenA, method: "POST", body: {
+      paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+      idempotencyKey: "customer-wrong-tax-id", customerId,
+      fiscalDocumentType: "NFE", recipientTaxId: "12345678000190",
+      items: [{ productId: product.data.product.id, quantity: 1 }]
+    }
+  });
+  assert(wrongRecipient.status === 400, "Documento fiscal divergente do cliente selecionado é bloqueado");
+  const linkedCustomerSale = await request("/sales", {
+    token: tokenA, method: "POST", body: {
+      paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+      idempotencyKey: "customer-linked-checkout", customerId,
+      customerName: "Nome falsificado pelo navegador",
+      items: [{ productId: product.data.product.id, quantity: 1 }]
+    }
+  });
+  assert(linkedCustomerSale.status === 201 &&
+    linkedCustomerSale.data.sale.customerId === customerId &&
+    linkedCustomerSale.data.sale.customerName === "Ana Compradora",
+    "Venda utiliza ID e nome do cadastro do cliente, ignorando nome falso enviado");
+  const previousCustomerSale = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "customer-linked-checkout", customerId,
+    customerName: "Nome falsificado pelo navegador",
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(previousCustomerSale.status === 200 &&
+    previousCustomerSale.data.sale.id === linkedCustomerSale.data.sale.id,
+    "Reenvio de venda com cliente continua idempotente");
   const invalidFiscalSale = await request("/sales", { token: tokenA, method: "POST", body: {
     paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
     idempotencyKey: "fiscal-without-recipient",
