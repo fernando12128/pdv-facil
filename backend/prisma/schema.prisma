@@ -120,6 +120,7 @@ model Product {
   description     String?
   imageUrl        String?
   isFeatured      Boolean @default(false)
+  isPdvFavorite   Boolean @default(false)
   allowPickup     Boolean @default(true)
   allowDelivery   Boolean @default(true)
 
