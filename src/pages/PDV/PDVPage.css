@@ -1213,3 +1213,107 @@
   .pdv-favorites-list { display: flex; flex-wrap: wrap; }
   .pdv-favorite-item { flex: 1 1 130px; }
 }
+
+/* Refinamento de favoritos: faixa compacta sob o catálogo, sem coluna concorrente. */
+.pdv-catalog-columns {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 10px;
+}
+.pdv-catalog-main { flex: 1 1 auto; min-height: 120px; }
+.pdv-catalog-main h2 { font-size: 12px; font-weight: 700; color: #64748b; }
+.pdv-favorites-panel {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 76px;
+  max-height: 140px;
+  gap: 7px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+.pdv-favorites-title { display: flex; align-items: center; gap: 6px; color: #a16207; font-weight: 750; font-size: 12px; }
+.pdv-favorites-title small { color: #94a3b8; font-size: 11px; font-weight: 400; margin-left: 6px; }
+.pdv-favorites-empty { margin: 0; }
+.pdv-favorites-list {
+  display: flex;
+  flex-flow: row nowrap;
+  gap: 7px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 3px;
+}
+.pdv-favorite-add {
+  min-width: 108px;
+  max-width: 174px;
+  flex: 0 0 auto;
+  padding: 8px 11px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  background: white;
+  border: 1px solid #dbe4ee;
+  border-radius: 8px;
+  transition: border-color .12s ease, background .12s ease;
+}
+.pdv-favorite-add:hover:not(:disabled) { border-color: #93c5fd; background: #eff6ff; }
+.pdv-favorite-add span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
+.pdv-favorite-add strong { color: #2563eb; }
+.pdv-favorite-toggle {
+  top: 7px;
+  right: 7px;
+  width: 27px;
+  height: 27px;
+  background: rgba(255,255,255,.97);
+  border-color: #e2e8f0;
+}
+@media (min-width: 901px) and (max-width: 1000px) {
+  .pdv-catalog-columns { display: flex; flex-direction: column; }
+  .pdv-favorites-panel { max-height: 140px; }
+  .pdv-favorites-list { display: flex; flex-wrap: nowrap; overflow-x: auto; }
+  .pdv-favorite-add { flex: 0 0 auto; }
+}
+@media (max-width: 900px) {
+  .pdv-catalog-columns { display: flex; flex-direction: column; }
+  .pdv-favorites-panel { max-height: 140px; }
+  .pdv-favorites-list { display: flex; flex-wrap: nowrap; overflow-x: auto; }
+}
+@media (max-width: 560px) {
+  .pdv-catalog-columns { display: flex; flex-direction: column; }
+  .pdv-favorites-panel { min-height: 76px; max-height: 140px; }
+  .pdv-favorites-list { display: flex; flex-wrap: nowrap; overflow-x: auto; }
+  .pdv-favorite-add { flex: 0 0 auto; }
+}
+.pdv-customer-box { position: relative; margin-bottom: 12px; }
+.pdv-customer-box > label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 700; color: #334155; }
+.pdv-customer-box .customer-input { margin-bottom: 0; }
+.pdv-customer-options {
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0;
+  z-index: 15; max-height: 245px; overflow-y: auto;
+  padding: 6px; border: 1px solid #cbd5e1; border-radius: 10px;
+  background: #fff; box-shadow: 0 12px 26px rgba(15,23,42,.13);
+}
+.pdv-customer-options > button:not(.pdv-customer-close) {
+  width: 100%; display: flex; flex-direction: column; gap: 4px;
+  padding: 10px 12px; border: 0; background: transparent; border-radius: 7px;
+  text-align: left; color: #0f172a; cursor: pointer;
+}
+.pdv-customer-options > button:not(.pdv-customer-close):hover { background: #eff6ff; }
+.pdv-customer-options small { color: #64748b; font-size: 11px; }
+.pdv-customer-options p { padding: 4px 9px; color: #64748b; font-size: 12px; }
+.pdv-customer-close { width: 100%; padding: 7px; border: 0; border-top: 1px solid #e2e8f0; background: #fff; color: #475569; cursor: pointer; }
+.pdv-customer-confirmed {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-top: 8px; padding: 8px 10px; border: 1px solid #bbf7d0;
+  background: #f0fdf4; border-radius: 8px; color: #166534;
+}
+.pdv-customer-confirmed span { display: grid; gap: 3px; min-width: 0; }
+.pdv-customer-confirmed strong { font-size: 12px; }
+.pdv-customer-confirmed small { font-size: 11px; }
+.pdv-customer-confirmed button { border: 0; background: transparent; color: #166534; font-size: 12px; font-weight: 700; cursor: pointer; }
+.pdv-customer-tip { display: block; margin-top: 6px; color: #92400e; font-size: 11px; }
