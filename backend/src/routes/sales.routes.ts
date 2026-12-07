@@ -180,11 +180,26 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
     }
     const selectedCustomerName = customer ? customer.name : customerName ? String(customerName).trim() : null;
 
+    const terminalRuleId = req.body.terminalRuleId ?? null;
+    if (terminalRuleId !== null && (typeof terminalRuleId !== "string" || !terminalRuleId.trim() || terminalRuleId.length > 128)) {
+      throw new HttpError(400, "Maquininha inválida.");
+    }
+    if (req.body.manualPaymentConfirmed !== undefined && typeof req.body.manualPaymentConfirmed !== "boolean") {
+      throw new HttpError(400, "Confirmação manual inválida.");
+    }
     const normalizedPaymentMethod = normalizePaymentMethod(paymentMethod);
     if (!normalizedPaymentMethod) {
       throw new HttpError(400, "Forma de pagamento inválida.");
     }
 
+    if (terminalRuleId && normalizedPaymentMethod === "CASH") {
+      throw new HttpError(400, "Pagamento em dinheiro não utiliza maquininha.");
+    }
+    const terminalRule = terminalRuleId ? await prisma.cardFeeRule.findFirst({
+      where: { id: terminalRuleId, marketId: req.user.marketId,
+        paymentMethod: normalizedPaymentMethod, active: true }
+    }) : null;
+    if (terminalRuleId && !terminalRule) throw new HttpError(404, "Maquininha não disponível para esta modalidade.");
     const cashSessionId = String(req.body.cashSessionId || "").trim();
     if (!cashSessionId) {
       throw new HttpError(400, "Informe o caixa aberto que receberá a venda.");
@@ -201,6 +216,8 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
       customerName: selectedCustomerName,
       ...(customerId ? { customerId } : {}),
       paymentMethod: normalizedPaymentMethod,
+      ...(terminalRuleId ? { terminalRuleId } : {}),
+      ...(req.body.manualPaymentConfirmed === true ? { manualPaymentConfirmed: true } : {}),
       ...(fiscalDocumentType !== "NONE" || recipientTaxId ? {
         fiscalDocumentType,
         recipientTaxId: recipientTaxId || null
@@ -324,6 +341,11 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
           fiscalStatus: fiscalDocumentType === "NONE" ? "NOT_REQUESTED" : "AWAITING_INTEGRATION",
           recipientTaxId: recipientTaxId || null,
           paymentMethod: normalizedPaymentMethod,
+          terminalRuleId: terminalRule?.id || null,
+          terminalProviderName: terminalRule?.providerName || null,
+          paymentConfirmationMode: req.body.manualPaymentConfirmed === true
+            ? (normalizedPaymentMethod === "CASH" ? "CASH_CONFIRMED_BY_OPERATOR" : "TERMINAL_CONFIRMED_BY_OPERATOR")
+            : "LEGACY_UNVERIFIED",
           idempotencyKey,
           idempotencyHash,
           discount: parsedDiscount,
