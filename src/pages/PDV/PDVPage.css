@@ -1317,3 +1317,63 @@
 .pdv-customer-confirmed small { font-size: 11px; }
 .pdv-customer-confirmed button { border: 0; background: transparent; color: #166534; font-size: 12px; font-weight: 700; cursor: pointer; }
 .pdv-customer-tip { display: block; margin-top: 6px; color: #92400e; font-size: 11px; }
+
+/* Favoritos integrados ao catálogo: uma aba, sem outra área disputando espaço. */
+.pdv-catalog-columns { display:flex; flex-direction:column; gap:0; margin-top:8px; }
+.pdv-catalog-main { flex:1 1 auto; min-height:0; }
+.pdv-product-tabs {
+  display:flex; gap:5px; align-items:center; border-bottom:1px solid #e2e8f0;
+  margin:0 0 11px; padding:0 2px;
+}
+.pdv-product-tabs button {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px;
+  background:transparent; border:0; border-bottom:2px solid transparent;
+  padding:10px 12px; color:#64748b; cursor:pointer; font:inherit;
+  font-size:13px; font-weight:650;
+}
+.pdv-product-tabs button.active { color:#2563eb; border-bottom-color:#2563eb; }
+.pdv-product-tabs button:hover { color:#1d4ed8; background:#f8fafc; }
+.pdv-product-tabs span {
+  padding:2px 6px; border-radius:8px; background:#f1f5f9;
+  color:#64748b; font-size:11px;
+}
+.pdv-product-tile .pdv-favorite-toggle {
+  width:25px; height:25px; top:6px; right:6px; border:0;
+  box-shadow:0 1px 3px rgba(15,23,42,.09); border-radius:50%;
+}
+.pdv-payment-step { width:min(480px,calc(100vw - 24px)); display:grid; gap:12px; }
+.pdv-payment-step-index {
+  font-size:11px; font-weight:800; letter-spacing:.08em; color:#64748b;
+}
+.pdv-payment-step h2 { margin:0; }
+.pdv-payment-step label,.pdv-document-step label {
+  display:block; font-weight:650; font-size:13px; margin:4px 0 5px;
+}
+.pdv-payment-step select {
+  padding:11px; width:100%; border:1px solid #cbd5e1;
+  border-radius:8px; background:white; font:inherit;
+}
+.pdv-payment-amount {
+  display:block; font-size:30px; font-weight:800; color:#1479ed;
+}
+.pdv-payment-notice {
+  padding:12px; margin:0; border:1px solid #fcd34d;
+  border-radius:10px; background:#fffbeb; color:#92400e;
+  font-size:12px; line-height:1.55;
+}
+.pdv-payment-notice p { margin:7px 0 0; }
+.pdv-postpayment { width:min(580px,calc(100vw - 24px)); max-height:90vh; overflow-y:auto; }
+.pdv-document-step { display:grid; gap:8px; margin:16px 0; text-align:left; }
+.pdv-document-step h3 { font-size:15px; margin:0 0 5px; }
+.pdv-document-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+.pdv-document-options button {
+  padding:13px 10px; border-radius:10px; border:1px solid #cbd5e1;
+  color:#334155; background:white; font:inherit; font-weight:700; cursor:pointer;
+}
+.pdv-document-options button.active { border-color:#2563eb; color:#1d4ed8; background:#eff6ff; }
+.pdv-document-options button:disabled { opacity:.5; cursor:wait; }
+.pdv-document-save {
+  width:100%; padding:12px; border:0; border-radius:9px;
+  color:white; background:#1479ed; font-weight:750; cursor:pointer;
+}
+.pdv-document-save:disabled { opacity:.5; cursor:not-allowed; }
