@@ -415,7 +415,7 @@ salesRoutes.patch("/:id/fiscal-choice", async (req: AuthenticatedRequest, res) =
   if (!["NONE", "NFCE", "NFE"].includes(fiscalDocumentType) ||
       (recipientTaxId && ![11, 14].includes(recipientTaxId.length)) ||
       (customerName != null && (typeof customerName !== "string" || customerName.length > 160)) ||
-      (fiscalDocumentType === "NFE" && (!recipientTaxId || !String(customerName || "").trim()))) {
+      (fiscalDocumentType === "NFE" && !recipientTaxId)) {
     return res.status(400).json({ message: "Documento fiscal ou identificação do destinatário inválidos." });
   }
   try {
@@ -425,6 +425,10 @@ salesRoutes.patch("/:id/fiscal-choice", async (req: AuthenticatedRequest, res) =
       });
       if (!current) return { status: 404, message: "Venda não encontrada." };
       if (current.status !== "COMPLETED") return { status: 409, message: "Venda cancelada não permite alterar documento." };
+      const recipientName = typeof customerName === "string" ? customerName.trim() : current.customerName;
+      if (fiscalDocumentType === "NFE" && (!recipientName || !recipientTaxId)) {
+        return { status: 400, message: "Nota fiscal exige nome e CPF/CNPJ do destinatário." };
+      }
       if (!["NOT_REQUESTED", "AWAITING_INTEGRATION"].includes(current.fiscalStatus)) {
         return { status: 409, message: "Documento fiscal já processado não pode ser alterado." };
       }
