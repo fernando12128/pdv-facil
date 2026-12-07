@@ -490,7 +490,13 @@ export default function PDVPage({ onNavigate }: Props) {
             <div className="pdv-fiscal-checkout">
               <label htmlFor="fiscal-document-type">Documento da venda</label>
               <select id="fiscal-document-type" value={fiscalDocumentType}
-                onChange={event => setFiscalDocumentType(event.target.value as "NONE" | "NFCE" | "NFE")}>
+                onChange={event => {
+                  const mode = event.target.value as "NONE" | "NFCE" | "NFE";
+                  setFiscalDocumentType(mode);
+                  if (mode !== "NONE" && selectedCustomer?.document) {
+                    setRecipientTaxId(selectedCustomer.document.replace(/\D/g, "").slice(0, 14));
+                  }
+                }}>
                 <option value="NONE">Comprovante não fiscal</option>
                 <option value="NFCE">Cupom fiscal (NFC-e, modelo 65)</option>
                 <option value="NFE">Nota fiscal (NF-e, modelo 55)</option>
