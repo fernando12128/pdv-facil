@@ -16,7 +16,8 @@ import {
 } from "lucide-react";
 import type { AppPage } from "../../components/Sidebar/Sidebar";
 import { listProductsRequest, setPdvProductFavoriteRequest, type Product } from "../../services/productsService";
-import { createSaleRequest, type Sale } from "../../services/salesService";
+import { createSaleRequest, setSaleFiscalChoiceRequest, type Sale } from "../../services/salesService";
+import { bankingService, type TerminalRate } from "../../services/bankingService";
 import { meRequest, type MeResponse } from "../../services/authService";
 import {
   createCashMovementRequest,
@@ -53,6 +54,11 @@ const paymentLabels = {
 export default function PDVPage({ onNavigate }: Props) {
   const [products, setProducts] = useState<Product[]>([]);
   const [favoriteBusyId, setFavoriteBusyId] = useState<string | null>(null);
+  const [catalogTab, setCatalogTab] = useState<"all" | "favorites">("all");
+  const [cardRules, setCardRules] = useState<TerminalRate[]>([]);
+  const [selectedTerminalId, setSelectedTerminalId] = useState("");
+  const [paymentReviewOpen, setPaymentReviewOpen] = useState(false);
+  const [fiscalChoiceSaving, setFiscalChoiceSaving] = useState(false);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [user, setUser] = useState<MeResponse["user"] | null>(null);
   const [session, setSession] = useState<CashSession | null>(null);
@@ -92,18 +98,20 @@ export default function PDVPage({ onNavigate }: Props) {
     try {
       setLoading(true);
       const token = localStorage.getItem("pdv_facil_token");
-      const [current, currentUser, paymentResponse, historyResponse, openResponse, customerResponse] = await Promise.all([
+      const [current, currentUser, paymentResponse, historyResponse, openResponse, customerResponse, feeResponse] = await Promise.all([
         getCurrentCashSession(registerKey),
         token ? meRequest(token) : Promise.resolve(null),
         managementService.payments.list(),
         listCashSessionHistory(),
         listOpenCashSessions(),
         managementService.customers.list(),
+        bankingService.cardFees(),
       ]);
       setSession(current.session);
       setHistory(historyResponse.sessions);
       setOpenSessions(openResponse.sessions);
       setCustomers(customerResponse.customers);
+      setCardRules(feeResponse.rules);
       setUser(currentUser?.user || null);
       const enabledPayments = paymentResponse.paymentSettings.filter(
         (item) => item.isEnabled
@@ -129,6 +137,11 @@ export default function PDVPage({ onNavigate }: Props) {
       .toLowerCase().includes(search.toLowerCase())
   ), [products, search]);
   const favoriteProducts = useMemo(() => products.filter(product => product.isPdvFavorite).sort((a, b) => a.name.localeCompare(b.name, "pt-BR")), [products]);
+  const catalogProducts = catalogTab === "favorites" ? filtered.filter(product => product.isPdvFavorite) : filtered;
+  const chosenPaymentType = (Object.entries(paymentLabels).find(([, label]) => label === paymentMethod)?.[0] || "CASH") as "CASH" | "CREDIT" | "DEBIT" | "PIX";
+  const selectableTerminals = cardRules.filter(rule => rule.active && rule.paymentMethod === chosenPaymentType);
+  const chosenTerminal = selectableTerminals.find(rule => rule.id === selectedTerminalId) || selectableTerminals.find(rule => rule.isDefault) || selectableTerminals[0] || null;
+  const electronicPayment = chosenPaymentType !== "CASH";
   const selectedCustomer = customers.find(customer => customer.id === selectedCustomerId) || null;
   const matchingCustomers = useMemo(() => {
     const query = customerName.trim().toLocaleLowerCase("pt-BR");
@@ -209,6 +222,8 @@ export default function PDVPage({ onNavigate }: Props) {
     setRecipientTaxId("");
     setPaymentMethod(payments.length ? paymentLabels[payments[0].type] : "Dinheiro");
     setDiscount("");
+    setPaymentReviewOpen(false);
+    setSelectedTerminalId("");
     setError("");
     pendingSaleRef.current = null;
   }
@@ -259,6 +274,35 @@ export default function PDVPage({ onNavigate }: Props) {
     }
   }
 
+  function startPaymentReview() {
+    if (!cart.length || discountExceedsSubtotal || total <= 0) return;
+    setError("");
+    setPaymentReviewOpen(true);
+  }
+
+  async function saveFiscalChoice(sale: Sale, type: "NONE" | "NFCE" | "NFE") {
+    if (type === "NFE" && (!sale.customerName || ![11, 14].includes(recipientTaxId.length))) {
+      setError("Para preparar Nota fiscal, informe nome e CPF/CNPJ do destinatário.");
+      return;
+    }
+    if (recipientTaxId && ![11, 14].includes(recipientTaxId.length)) {
+      setError("Informe CPF/CNPJ com 11 ou 14 dígitos.");
+      return;
+    }
+    setFiscalChoiceSaving(true);
+    setError("");
+    try {
+      const response = await setSaleFiscalChoiceRequest(sale.id, {
+        fiscalDocumentType: type, recipientTaxId,
+        customerName: sale.customerName || customerName
+      });
+      setReceipt(response.sale);
+      setFiscalDocumentType(type);
+    } catch (value) {
+      setError(value instanceof Error ? value.message : "Não foi possível salvar o documento da venda.");
+    } finally { setFiscalChoiceSaving(false); }
+  }
+
   async function finishSale() {
     if (!cart.length) return;
     if (documentConflict) {
@@ -287,8 +331,6 @@ export default function PDVPage({ onNavigate }: Props) {
         cashSessionId: session!.id,
         customerName,
         ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}),
-        fiscalDocumentType,
-        recipientTaxId,
         paymentMethod,
         discount: validDiscount,
         items: cart.map((item) => ({ productId: item.product.id, quantity: item.quantity })),
@@ -302,7 +344,11 @@ export default function PDVPage({ onNavigate }: Props) {
         idempotencyKey: pendingSaleRef.current.key,
       });
       setReceipt(response.sale);
-      clear();
+      setFiscalDocumentType("NONE");
+      setPaymentReviewOpen(false);
+      setCart([]);
+      setDiscount("");
+      pendingSaleRef.current = null;
       await loadProducts();
     } catch (value) {
       setError(value instanceof Error ? value.message : "Erro ao finalizar venda.");
@@ -411,10 +457,15 @@ export default function PDVPage({ onNavigate }: Props) {
             {success && <p className="pdv-success">{success}</p>}
             <div className="pdv-catalog-columns">
               <div className="pdv-catalog-main">
-                <h2>Produtos</h2>
+                <div className="pdv-product-tabs" role="tablist" aria-label="Exibir produtos">
+                  <button type="button" role="tab" aria-selected={catalogTab === "all"} className={catalogTab === "all" ? "active" : ""}
+                    onClick={() => setCatalogTab("all")}>Todos os produtos</button>
+                  <button type="button" role="tab" aria-selected={catalogTab === "favorites"} className={catalogTab === "favorites" ? "active" : ""}
+                    onClick={() => setCatalogTab("favorites")}><Star size={15} fill={catalogTab === "favorites" ? "currentColor" : "none"} /> Favoritos <span>{favoriteProducts.length}</span></button>
+                </div>
                 {!products.length ? <div className="pdv-product-placeholder">Cadastre produtos no painel admin</div>
-                  : !filtered.length ? <div className="pdv-product-placeholder">Nenhum produto encontrado</div>
-                  : <div className="pdv-products-grid">{filtered.map((product) => {
+                  : !catalogProducts.length ? <div className="pdv-product-placeholder">{catalogTab === "favorites" ? "Nenhum favorito ainda. Use a estrela nos produtos para marcar seus atalhos." : "Nenhum produto encontrado"}</div>
+                  : <div className="pdv-products-grid">{catalogProducts.map((product) => {
                     const blocked = !product.allowBackorder && (product.stock <= 0 || quantity(product.id) >= product.stock);
                     return <div className="pdv-product-tile" key={product.id}>
                       <button type="button" className={`pdv-product-card ${product.stock <= 0 ? "out-of-stock" : ""}`}
@@ -430,17 +481,6 @@ export default function PDVPage({ onNavigate }: Props) {
                         <Star size={17} fill={product.isPdvFavorite ? "currentColor" : "none"} />
                       </button>
                     </div>;
-                  })}</div>}
-              </div>
-              <div className="pdv-favorites-panel" aria-label="Atalhos de produtos favoritos">
-                <div className="pdv-favorites-title"><Star size={15} fill="currentColor" /><span>Favoritos</span><small>Atalhos rápidos</small></div>
-                {favoriteProducts.length === 0 ? <p className="pdv-favorites-empty">Use a estrela nos produtos para criar seus atalhos.</p>
-                  : <div className="pdv-favorites-list">{favoriteProducts.map(product => {
-                    const blocked = !product.allowBackorder && (product.stock <= 0 || quantity(product.id) >= product.stock);
-                    return <button type="button" className="pdv-favorite-add" key={product.id}
-                      disabled={blocked} onClick={() => add(product)} title={product.name}>
-                      <span>{product.name}</span><strong>{brl(product.salePrice)}</strong>
-                    </button>;
                   })}</div>}
               </div>
             </div>
@@ -487,38 +527,11 @@ export default function PDVPage({ onNavigate }: Props) {
                 Nome digitado livremente: não está vinculado à tabela de Clientes. Selecione um resultado para associar.
               </small>}
             </div>
-            <div className="pdv-fiscal-checkout">
-              <label htmlFor="fiscal-document-type">Documento da venda</label>
-              <select id="fiscal-document-type" value={fiscalDocumentType}
-                onChange={event => {
-                  const mode = event.target.value as "NONE" | "NFCE" | "NFE";
-                  setFiscalDocumentType(mode);
-                  if (mode !== "NONE" && selectedCustomer?.document) {
-                    setRecipientTaxId(selectedCustomer.document.replace(/\D/g, "").slice(0, 14));
-                  }
-                }}>
-                <option value="NONE">Comprovante não fiscal</option>
-                <option value="NFCE">Cupom fiscal (NFC-e, modelo 65)</option>
-                <option value="NFE">Nota fiscal (NF-e, modelo 55)</option>
-              </select>
-              {fiscalDocumentType !== "NONE" && <>
-                <p className="pdv-fiscal-warning" role="status">
-                  ⚠️ Preparação em testes. A venda será concluída, mas NÃO emitirá nota fiscal nem será enviada à SEFAZ.
-                  A emissão dependerá da futura integração fiscal.
-                </p>
-                <input className="customer-input" inputMode="numeric"
-                  aria-label={fiscalDocumentType === "NFE" ? "CPF ou CNPJ do destinatário (obrigatório)" : "CPF ou CNPJ do consumidor (opcional)"}
-                  placeholder={fiscalDocumentType === "NFE" ? "CPF/CNPJ do destinatário (obrigatório)" : "CPF/CNPJ no cupom (opcional)"}
-                  value={recipientTaxId}
-                  onChange={event => setRecipientTaxId(event.target.value.replace(/\D/g, "").slice(0, 14))} />
-                {documentConflict && <small className="cart-validation-error">CPF/CNPJ diferente do cadastro selecionado. Confira antes de finalizar.</small>}
-              </>}
-            </div>
             <div className="cart-row-inputs"><label className="select-wrapper"><select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>{(payments.length ? payments : [{ id: "cash", type: "CASH", isEnabled: true } as PaymentSetting]).map((item) => <option key={item.type}>{paymentLabels[item.type]}</option>)}</select><ChevronDown /></label><input className={discountExceedsSubtotal ? "input-invalid" : ""} aria-label="Desconto em reais" title="Desconto em reais" type="number" min="0" max={subtotal || undefined} step="0.01" placeholder="Desconto (R$)" value={discount} onChange={(e) => setDiscount(e.target.value)} /></div>
             {discountExceedsSubtotal && <p className="cart-validation-error">O desconto não pode ser maior que o subtotal.</p>}
             <div className="subtotal-row"><span>Subtotal</span><span>{brl(subtotal)}</span></div>
             <div className="total-row"><strong>Total</strong><strong>{brl(total)}</strong></div>
-            <div className="cart-actions"><button className="clear-button" onClick={clear}><Trash2 /> Limpar</button><button className="finish-button" disabled={!cart.length || saving || discountExceedsSubtotal || total <= 0 || missingFiscalRecipient || documentConflict} onClick={finishSale}>{saving ? "Finalizando..." : "Finalizar"}</button></div>
+            <div className="cart-actions"><button className="clear-button" onClick={clear}><Trash2 /> Limpar</button><button className="finish-button" disabled={!cart.length || saving || discountExceedsSubtotal || total <= 0} onClick={startPaymentReview}>Cobrar {brl(total)}</button></div>
           </div>
           </section>
         </div>
