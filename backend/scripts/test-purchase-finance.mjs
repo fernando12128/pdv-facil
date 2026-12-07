@@ -471,6 +471,44 @@ try {
     items: [{ productId: product.data.product.id, quantity: 1 }]
   } });
   assert(nfceChangedChoice.status === 409, "Não reutiliza chave com outro documento fiscal");
+  const manualTerminalSale = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "DEBIT", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "sale-terminal-manual-test",
+    terminalRuleId: cardRule.data.rule.id, manualPaymentConfirmed: true,
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(manualTerminalSale.status === 201 &&
+    manualTerminalSale.data.sale.terminalRuleId === cardRule.data.rule.id &&
+    manualTerminalSale.data.sale.paymentConfirmationMode === "TERMINAL_CONFIRMED_BY_OPERATOR",
+    "Venda registra a maquininha e a confirmação MANUAL, nunca aprovação automática TEF");
+  const invalidOtherTerminal = await request("/sales", { token: tokenB, method: "POST", body: {
+    paymentMethod: "DEBIT", cashSessionId: cashSession.data.session.id,
+    terminalRuleId: cardRule.data.rule.id, idempotencyKey: "invalid-cross-tenant-terminal",
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(invalidOtherTerminal.status === 404,
+    "Maquininha pertencente a outra empresa não pode ser usada");
+  const fiscalAfterPayment = await request(`/sales/${manualTerminalSale.data.sale.id}/fiscal-choice`, {
+    token: tokenA, method: "PATCH", body: {
+      fiscalDocumentType: "NFCE", recipientTaxId: "11222333000181"
+    }
+  });
+  assert(fiscalAfterPayment.status === 200 &&
+    fiscalAfterPayment.data.sale.fiscalDocumentType === "NFCE" &&
+    fiscalAfterPayment.data.sale.fiscalStatus === "AWAITING_INTEGRATION" &&
+    fiscalAfterPayment.data.sale.recipientTaxId === "11222333000181",
+    "Cupom fiscal com CNPJ informado só após venda, sem transmissão");
+  const wrongFiscalId = await request(`/sales/${manualTerminalSale.data.sale.id}/fiscal-choice`, {
+    token: tokenB, method: "PATCH", body: { fiscalDocumentType: "NFCE" }
+  });
+  assert(wrongFiscalId.status === 404, "Outra empresa não modifica documento da venda");
+  const fiscalAfterNfe = await request(`/sales/${manualTerminalSale.data.sale.id}/fiscal-choice`, {
+    token: tokenA, method: "PATCH", body: {
+      fiscalDocumentType: "NFE", recipientTaxId: "11222333000181", customerName: "Empresa exemplo"
+    }
+  });
+  assert(fiscalAfterNfe.status === 200 && fiscalAfterNfe.data.sale.fiscalDocumentType === "NFE",
+    "Escolha pós-venda de nota fiscal modelo 55 aceita CNPJ e razão social");
   const sale = await request("/sales", { token: tokenA, method: "POST", body: {
     paymentMethod: "PIX", cashSessionId: cashSession.data.session.id, idempotencyKey: "sale-pix-finance-test",
     items: [{ productId: product.data.product.id, quantity: 1 }]
