@@ -105,6 +105,10 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
     }
 
     const { customerName, paymentMethod, discount, items } = req.body;
+    const customerId = req.body.customerId ?? null;
+    if (customerId !== null && (typeof customerId !== "string" || !customerId.trim() || customerId.length > 128)) {
+      throw new HttpError(400, "Identificação do cliente inválida.");
+    }
     // Escolha fiscal é registrada nesta fase, mas NÃO gera, assina ou envia notas.
     const fiscalDocumentType = req.body.fiscalDocumentType ?? "NONE";
     const recipientTaxId = String(req.body.recipientTaxId ?? "").replace(/\D/g, "");
@@ -114,7 +118,7 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
     if (recipientTaxId && ![11, 14].includes(recipientTaxId.length)) {
       throw new HttpError(400, "CPF/CNPJ do destinatário precisa ter 11 ou 14 dígitos.");
     }
-    if (fiscalDocumentType === "NFE" && (!String(customerName || "").trim() || !recipientTaxId)) {
+    if (fiscalDocumentType === "NFE" && (!(customerId || String(customerName || "").trim()) || !recipientTaxId)) {
       throw new HttpError(400, "Para preparar NF-e, informe nome e CPF/CNPJ do destinatário.");
     }
     if (String(customerName ?? "").length > 160) {
@@ -162,6 +166,20 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
       throw new HttpError(400, "O desconto deve ter no máximo duas casas decimais.");
     }
 
+    // O nome enviado pelo navegador não é suficiente para identificar um cliente.
+    // Buscamos o cadastro da empresa e usamos seu nome confirmado como snapshot.
+    const customer = customerId
+      ? await prisma.customer.findFirst({ where: { id: customerId, marketId: req.user.marketId } })
+      : null;
+    if (customerId && !customer) throw new HttpError(404, "Cliente não encontrado nesta empresa.");
+    if (customer) {
+      const registeredTaxId = String(customer.document || "").replace(/\D/g, "");
+      if (recipientTaxId && registeredTaxId && registeredTaxId !== recipientTaxId) {
+        throw new HttpError(400, "CPF/CNPJ informado não corresponde ao cliente selecionado.");
+      }
+    }
+    const selectedCustomerName = customer ? customer.name : customerName ? String(customerName).trim() : null;
+
     const normalizedPaymentMethod = normalizePaymentMethod(paymentMethod);
     if (!normalizedPaymentMethod) {
       throw new HttpError(400, "Forma de pagamento inválida.");
@@ -180,7 +198,8 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
       throw new HttpError(400, "Chave de repetição inválida.");
     }
     idempotencyHash = createHash("sha256").update(JSON.stringify({
-      customerName: customerName ? String(customerName).trim() : null,
+      customerName: selectedCustomerName,
+      ...(customerId ? { customerId } : {}),
       paymentMethod: normalizedPaymentMethod,
       ...(fiscalDocumentType !== "NONE" || recipientTaxId ? {
         fiscalDocumentType,
@@ -299,7 +318,8 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
           marketId: req.user!.marketId,
           userId: req.user!.userId,
           cashSessionId: activeSession.id,
-          customerName: customerName ? String(customerName).trim() : null,
+          customerName: selectedCustomerName,
+          customerId: customer?.id || null,
           fiscalDocumentType,
           fiscalStatus: fiscalDocumentType === "NONE" ? "NOT_REQUESTED" : "AWAITING_INTEGRATION",
           recipientTaxId: recipientTaxId || null,
