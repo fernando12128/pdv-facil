@@ -161,8 +161,6 @@ export default function PDVPage({ onNavigate }: Props) {
   const registeredDocument = selectedCustomer?.document?.replace(/\D/g, "") || "";
   const documentConflict = Boolean(selectedCustomer && registeredDocument && recipientTaxId &&
     registeredDocument !== recipientTaxId);
-  const missingFiscalRecipient = fiscalDocumentType === "NFE" &&
-    (!customerName.trim() || ![11, 14].includes(recipientTaxId.length));
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   function quantity(id: string) {
@@ -305,18 +303,6 @@ export default function PDVPage({ onNavigate }: Props) {
 
   async function finishSale() {
     if (!cart.length) return;
-    if (documentConflict) {
-      setError("O CPF/CNPJ do documento fiscal não corresponde ao cadastro do cliente selecionado.");
-      return;
-    }
-    if (missingFiscalRecipient) {
-      setError("Para preparar NF-e, informe nome e CPF/CNPJ do destinatário.");
-      return;
-    }
-    if (recipientTaxId && ![11, 14].includes(recipientTaxId.length)) {
-      setError("CPF/CNPJ precisa ter 11 ou 14 dígitos.");
-      return;
-    }
     if (discountExceedsSubtotal) {
       setError("O desconto não pode ser maior que o subtotal da venda.");
       return;
@@ -547,6 +533,36 @@ export default function PDVPage({ onNavigate }: Props) {
         </section>
       </div>
 
+      {paymentReviewOpen && !receipt && <div className="movement-backdrop" role="presentation">
+        <section className="movement-modal pdv-payment-step" role="dialog" aria-modal="true" aria-label="Confirmar pagamento">
+          <div className="pdv-payment-step-index">ETAPA 1 DE 2 · PAGAMENTO</div>
+          <h2>{electronicPayment ? "Verificar pagamento" : "Receber em dinheiro"}</h2>
+          <strong className="pdv-payment-amount">{brl(total)}</strong>
+          <p>{paymentMethod}</p>
+          {electronicPayment && <>
+            <label htmlFor="payment-terminal-choice">Maquininha utilizada</label>
+            {selectableTerminals.length ? <select id="payment-terminal-choice"
+              value={chosenTerminal?.id || ""} onChange={event => setSelectedTerminalId(event.target.value)}>
+              {selectableTerminals.map(rule => <option key={rule.id} value={rule.id}>
+                {rule.providerName} · {(rule.feeBps / 100).toLocaleString("pt-BR")}% {rule.isDefault ? "(padrão)" : ""}
+              </option>)}
+            </select> : <p className="pdv-payment-notice">Nenhuma maquininha cadastrada para esta modalidade.</p>}
+            <div className="pdv-payment-notice" role="status">
+              <strong>Integração TEF/POS ainda não conectada.</strong>
+              <p>O valor NÃO foi enviado à maquininha. Realize a cobrança no equipamento e confira a aprovação no próprio terminal antes de continuar. O PDV ainda não recebe autorização automática.</p>
+            </div>
+          </>}
+          {!electronicPayment && <p className="pdv-payment-notice">Confira o valor recebido antes de confirmar a venda.</p>}
+          {error && <p className="pdv-error" role="alert">{error}</p>}
+          <div className="movement-actions">
+            <button type="button" disabled={saving} onClick={() => { setPaymentReviewOpen(false); setError(""); }}>Voltar</button>
+            <button type="button" disabled={saving} onClick={() => void finishSale()}>
+              {saving ? "Registrando..." : electronicPayment ? "Conferi a aprovação na maquininha" : "Recebi o dinheiro"}
+            </button>
+          </div>
+        </section>
+      </div>}
+
       {movement && <div className="movement-backdrop"><form className="movement-modal" onSubmit={saveMovement}><div className="movement-modal-icon"><Briefcase /></div><h2>{movement.type === "SUPPLY" ? "Suprimento (entrada)" : "Sangria (retirada)"}</h2><p>{movement.type === "SUPPLY" ? "Registre uma entrada de dinheiro no caixa." : "Registre uma retirada de dinheiro do caixa."}</p><label>Valor<input type="number" min="0.01" step="0.01" value={movementAmount} onChange={(e) => setMovementAmount(e.target.value)} autoFocus /></label><label>Motivo (opcional)<textarea value={movementNote} onChange={(e) => setMovementNote(e.target.value)} /></label><div className="movement-actions"><button type="button" onClick={() => setMovement(null)}>Cancelar</button><button type="submit" disabled={saving}>Confirmar</button></div></form></div>}
 
       {closingOpen && (
@@ -569,11 +585,65 @@ export default function PDVPage({ onNavigate }: Props) {
         />
       )}
 
-      {receipt && <div className="movement-backdrop"><div className="movement-modal receipt-modal"><div className="receipt-print-area"><div className="receipt-icon"><Store /></div><h2>Venda concluída</h2><p>{new Date(receipt.createdAt).toLocaleString("pt-BR")}</p>{receipt.items.map((item) => <div className="receipt-line" key={item.id}><span>{item.quantity}× {item.productName}</span><span>{brl(item.total)}</span></div>)}<div className="receipt-line receipt-total"><strong>Total</strong><strong>{brl(receipt.total)}</strong></div>
-                <div className="pdv-fiscal-warning" role="status">{receipt.fiscalDocumentType === "NONE"
-                  ? "Comprovante não fiscal. Nenhuma nota emitida."
-                  : `Solicitação de ${receipt.fiscalDocumentType === "NFCE" ? "NFC-e" : "NF-e"} registrada. Nota NÃO emitida, aguardando integração fiscal.`}</div>
-              </div><div className="movement-actions"><button onClick={() => setReceipt(null)}>Fechar</button><button onClick={() => window.print()}><Printer /> Imprimir comprovante</button></div></div></div>}
+      {receipt && <div className="movement-backdrop">
+        <section className="movement-modal receipt-modal pdv-postpayment" role="dialog" aria-modal="true" aria-label="Documento após venda">
+          <div className="pdv-payment-step-index">ETAPA 2 DE 2 · DOCUMENTO</div>
+          <div className="receipt-print-area">
+            <div className="receipt-icon"><Store /></div>
+            <h2>Venda registrada</h2>
+            <p>{new Date(receipt.createdAt).toLocaleString("pt-BR")}</p>
+            {receipt.items.map(item => <div className="receipt-line" key={item.id}>
+              <span>{item.quantity}× {item.productName}</span><span>{brl(item.total)}</span>
+            </div>)}
+            <div className="receipt-line receipt-total"><strong>Total</strong><strong>{brl(receipt.total)}</strong></div>
+          </div>
+          <div className="pdv-document-step">
+            <h3>Qual documento o cliente deseja?</h3>
+            <div className="pdv-document-options">
+              <button type="button" className={fiscalDocumentType === "NFCE" ? "active" : ""}
+                disabled={fiscalChoiceSaving}
+                onClick={() => {
+                  setFiscalDocumentType("NFCE"); setError("");
+                  if (selectedCustomer?.document) setRecipientTaxId(selectedCustomer.document.replace(/\D/g, "").slice(0, 14));
+                }}>Cupom fiscal</button>
+              <button type="button" className={fiscalDocumentType === "NFE" ? "active" : ""}
+                disabled={fiscalChoiceSaving}
+                onClick={() => {
+                  setFiscalDocumentType("NFE"); setError("");
+                  if (selectedCustomer?.document) setRecipientTaxId(selectedCustomer.document.replace(/\D/g, "").slice(0, 14));
+                }}>Nota fiscal</button>
+            </div>
+            {fiscalDocumentType !== "NONE" && <>
+              <label htmlFor="pdv-fiscal-recipient-document">{fiscalDocumentType === "NFE" ? "CPF ou CNPJ do destinatário" : "CPF ou CNPJ do consumidor (opcional)"}</label>
+              <input id="pdv-fiscal-recipient-document" className="customer-input" inputMode="numeric"
+                value={recipientTaxId} maxLength={14}
+                onChange={e => setRecipientTaxId(e.target.value.replace(/\D/g, "").slice(0, 14))}
+                placeholder="Somente números" />
+              {fiscalDocumentType === "NFE" && !receipt.customerName && <>
+                <label htmlFor="pdv-fiscal-recipient-name">Nome ou razão social</label>
+                <input id="pdv-fiscal-recipient-name" className="customer-input" value={customerName}
+                  onChange={e => setCustomerName(e.target.value)} placeholder="Nome do destinatário" />
+              </>}
+              <p className="pdv-fiscal-warning">Ambiente de testes: não emitiremos, assinaremos ou enviaremos notas à SEFAZ. A escolha será apenas registrada.</p>
+              {documentConflict && <p className="cart-validation-error">Documento diferente do cliente cadastrado.</p>}
+              <button type="button" className="pdv-document-save"
+                disabled={fiscalChoiceSaving || documentConflict ||
+                  (fiscalDocumentType === "NFE" && (![11,14].includes(recipientTaxId.length) || !(receipt.customerName || customerName.trim())))}
+                onClick={() => void saveFiscalChoice(receipt, fiscalDocumentType)}>
+                {fiscalChoiceSaving ? "Salvando..." : "Registrar escolha do documento"}
+              </button>
+            </>}
+            {receipt.fiscalDocumentType !== "NONE" && <p className="pdv-fiscal-warning" role="status">
+              {receipt.fiscalDocumentType === "NFCE" ? "Cupom fiscal" : "Nota fiscal"} solicitado, mas NÃO emitido. Integração fiscal pendente.
+            </p>}
+          </div>
+          {error && <p className="pdv-error" role="alert">{error}</p>}
+          <div className="movement-actions">
+            <button type="button" onClick={() => { setReceipt(null); setCustomerName(""); setSelectedCustomerId(null); setRecipientTaxId(""); setFiscalDocumentType("NONE"); setError(""); }}>Fechar</button>
+            <button type="button" onClick={() => window.print()}><Printer /> Imprimir comprovante não fiscal</button>
+          </div>
+        </section>
+      </div>}
     </main>
   );
 }
