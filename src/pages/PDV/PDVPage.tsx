@@ -9,12 +9,13 @@ import {
   Eye,
   Printer,
   Search,
+  Star,
   ShoppingCart,
   Store,
   Trash2,
 } from "lucide-react";
 import type { AppPage } from "../../components/Sidebar/Sidebar";
-import { listProductsRequest, type Product } from "../../services/productsService";
+import { listProductsRequest, setPdvProductFavoriteRequest, type Product } from "../../services/productsService";
 import { createSaleRequest, type Sale } from "../../services/salesService";
 import { meRequest, type MeResponse } from "../../services/authService";
 import {
@@ -50,6 +51,7 @@ const paymentLabels = {
 
 export default function PDVPage({ onNavigate }: Props) {
   const [products, setProducts] = useState<Product[]>([]);
+  const [favoriteBusyId, setFavoriteBusyId] = useState<string | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [user, setUser] = useState<MeResponse["user"] | null>(null);
   const [session, setSession] = useState<CashSession | null>(null);
@@ -120,6 +122,7 @@ export default function PDVPage({ onNavigate }: Props) {
     `${product.name} ${product.sku || ""} ${product.barcode || ""} ${product.category || ""}`
       .toLowerCase().includes(search.toLowerCase())
   ), [products, search]);
+  const favoriteProducts = useMemo(() => products.filter(product => product.isPdvFavorite).sort((a, b) => a.name.localeCompare(b.name, "pt-BR")), [products]);
   const subtotal = cart.reduce((sum, item) => sum + item.product.salePrice * item.quantity, 0);
   const validDiscount = Math.max(0, Number(discount) || 0);
   const total = Math.max(0, subtotal - validDiscount);
@@ -146,6 +149,20 @@ export default function PDVPage({ onNavigate }: Props) {
         ? current.map((item) => item.product.id === product.id ? { ...item, quantity: item.quantity + 1 } : item)
         : [...current, { product, quantity: 1 }];
     });
+  }
+
+  async function toggleFavorite(product: Product) {
+    if (favoriteBusyId) return;
+    setFavoriteBusyId(product.id);
+    setError("");
+    try {
+      const result = await setPdvProductFavoriteRequest(product.id, !product.isPdvFavorite);
+      setProducts(current => current.map(item => item.id === product.id ? result.product : item));
+    } catch (value) {
+      setError(value instanceof Error ? value.message : "Não foi possível atualizar os favoritos.");
+    } finally {
+      setFavoriteBusyId(null);
+    }
   }
 
   function changeQuantity(id: string, amount: number) {
@@ -354,28 +371,60 @@ export default function PDVPage({ onNavigate }: Props) {
       </header>
 
       <div className="pdv-workspace">
-        <section className="products-panel">
-          <div className="search-box"><Search /><input placeholder="Buscar produto..." value={search} onChange={(e) => setSearch(e.target.value)} /></div>
-          {error && <p className="pdv-error">{error}</p>}
-          {success && <p className="pdv-success">{success}</p>}
-          {!products.length ? <div className="empty-products">Cadastre produtos no painel admin</div>
-            : !filtered.length ? <div className="empty-products">Nenhum produto encontrado</div>
-            : <div className="pdv-products-grid">{filtered.map((product) => {
-              const blocked = !product.allowBackorder && (product.stock <= 0 || quantity(product.id) >= product.stock);
-              return <button key={product.id} className={`pdv-product-card ${product.stock <= 0 ? "out-of-stock" : ""}`} onClick={() => add(product)} disabled={blocked}>
-                <div><strong>{product.name}</strong><span>{product.category || "Sem categoria"}</span>{product.sku && <small>SKU: {product.sku}</small>}</div>
-                <div className="pdv-product-bottom"><strong>{brl(product.salePrice)}</strong><span className={product.stock <= product.minStock ? "stock-warning" : ""}>{product.stock <= 0 ? "Sem estoque" : `Estoque: ${product.stock}`}</span></div>
-              </button>;
-            })}</div>}
-        </section>
+        <div className="pdv-left-column">
+          <section className="products-panel">
+            <div className="pdv-catalog-header">
+              <div className="search-box"><Search /><input aria-label="Buscar produtos por nome, SKU ou código de barras"
+                placeholder="Buscar produto..." value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+              <span className="pdv-catalog-count">{filtered.length} produtos</span>
+            </div>
+            {error && <p className="pdv-error" role="alert">{error}</p>}
+            {success && <p className="pdv-success">{success}</p>}
+            <div className="pdv-catalog-columns">
+              <div className="pdv-catalog-main">
+                <h2>Produtos</h2>
+                {!products.length ? <div className="pdv-product-placeholder">Cadastre produtos no painel admin</div>
+                  : !filtered.length ? <div className="pdv-product-placeholder">Nenhum produto encontrado</div>
+                  : <div className="pdv-products-grid">{filtered.map((product) => {
+                    const blocked = !product.allowBackorder && (product.stock <= 0 || quantity(product.id) >= product.stock);
+                    return <div className="pdv-product-tile" key={product.id}>
+                      <button type="button" className={`pdv-product-card ${product.stock <= 0 ? "out-of-stock" : ""}`}
+                        onClick={() => add(product)} disabled={blocked}
+                        aria-label={`Adicionar ${product.name} ao carrinho`}>
+                        <div><strong>{product.name}</strong>{product.sku && <small>SKU: {product.sku}</small>}</div>
+                        <div className="pdv-product-bottom"><strong>{brl(product.salePrice)}</strong><span className={product.stock <= product.minStock ? "stock-warning" : ""}>{product.stock <= 0 ? "Sem estoque" : `Estoque: ${product.stock}`}</span></div>
+                      </button>
+                      <button type="button" className={`pdv-favorite-toggle ${product.isPdvFavorite ? "is-favorite" : ""}`}
+                        disabled={favoriteBusyId !== null} onClick={() => void toggleFavorite(product)}
+                        title={product.isPdvFavorite ? "Remover dos favoritos do caixa" : "Adicionar aos favoritos do caixa"}
+                        aria-label={`${product.isPdvFavorite ? "Desfavoritar" : "Favoritar"} ${product.name}`}>
+                        <Star size={17} fill={product.isPdvFavorite ? "currentColor" : "none"} />
+                      </button>
+                    </div>;
+                  })}</div>}
+              </div>
+              <aside className="pdv-favorites-panel" aria-label="Produtos favoritos">
+                <h2><Star size={17} fill="currentColor" /> Favoritos</h2>
+                {!favoriteProducts.length ? <p className="pdv-favorites-empty">Clique na ☆ dos produtos para adicioná-los aqui.</p>
+                  : <div className="pdv-favorites-list">{favoriteProducts.map(product => {
+                    const blocked = !product.allowBackorder && (product.stock <= 0 || quantity(product.id) >= product.stock);
+                    return <div className="pdv-favorite-item" key={product.id}>
+                      <button type="button" className="pdv-favorite-add" disabled={blocked}
+                        onClick={() => add(product)} aria-label={`Adicionar favorito ${product.name}`}>
+                        <span>{product.name}</span><strong>{brl(product.salePrice)}</strong>
+                      </button>
+                      <button type="button" className="pdv-favorite-remove" disabled={favoriteBusyId !== null}
+                        onClick={() => void toggleFavorite(product)} title="Remover dos favoritos" aria-label={`Remover ${product.name} dos favoritos`}>
+                        <Star size={15} fill="currentColor" />
+                      </button>
+                    </div>;
+                  })}</div>}
+              </aside>
+            </div>
+          </section>
 
-        <section className="cart-panel">
-          <div className="cart-header"><div className="cart-title"><ShoppingCart /><strong>Carrinho</strong></div><span className="cart-count">{totalItems} {totalItems === 1 ? "item" : "itens"}</span></div>
-          {!cart.length ? <div className="cart-empty">Adicione produtos</div> : <div className="cart-items">{cart.map((item) => <article className="cart-item" key={item.product.id}>
-            <div className="cart-item-info"><strong>{item.product.name}</strong><span>{brl(item.product.salePrice)}</span></div>
-            <div className="cart-item-controls"><button onClick={() => changeQuantity(item.product.id, -1)}>-</button><span>{item.quantity}</span><button onClick={() => changeQuantity(item.product.id, 1)}>+</button></div>
-            <div className="cart-item-total"><strong>{brl(item.product.salePrice * item.quantity)}</strong><button onClick={() => setCart((current) => current.filter((value) => value.product.id !== item.product.id))}>remover</button></div>
-          </article>)}</div>}
+          <section className="pdv-checkout-panel" aria-label="Finalização da venda">
+            <h2>Finalizar venda</h2>
           <div className="cart-footer">
             <div className="cart-divider" />
             <input className="customer-input" placeholder={fiscalDocumentType === "NFE" ? "Nome / razão social do destinatário (obrigatório)" : "Cliente (opcional)"} value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
@@ -405,6 +454,17 @@ export default function PDVPage({ onNavigate }: Props) {
             <div className="total-row"><strong>Total</strong><strong>{brl(total)}</strong></div>
             <div className="cart-actions"><button className="clear-button" onClick={clear}><Trash2 /> Limpar</button><button className="finish-button" disabled={!cart.length || saving || discountExceedsSubtotal || total <= 0 || missingFiscalRecipient} onClick={finishSale}>{saving ? "Finalizando..." : "Finalizar"}</button></div>
           </div>
+          </section>
+        </div>
+
+        <section className="cart-panel">
+          <div className="cart-header"><div className="cart-title"><ShoppingCart /><strong>Carrinho</strong></div><span className="cart-count">{totalItems} {totalItems === 1 ? "item" : "itens"}</span></div>
+          {!cart.length ? <div className="cart-empty">Adicione produtos</div> : <div className="cart-items">{cart.map((item) => <article className="cart-item" key={item.product.id}>
+            <div className="cart-item-info"><strong>{item.product.name}</strong><span>{brl(item.product.salePrice)}</span></div>
+            <div className="cart-item-controls"><button onClick={() => changeQuantity(item.product.id, -1)}>-</button><span>{item.quantity}</span><button onClick={() => changeQuantity(item.product.id, 1)}>+</button></div>
+            <div className="cart-item-total"><strong>{brl(item.product.salePrice * item.quantity)}</strong><button onClick={() => setCart((current) => current.filter((value) => value.product.id !== item.product.id))}>remover</button></div>
+          </article>)}</div>}
+
         </section>
       </div>
 
