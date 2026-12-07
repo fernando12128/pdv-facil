@@ -339,6 +339,27 @@ productsRoutes.put("/:id", async (req: AuthenticatedRequest, res) => {
   }
 });
 
+// Favoritos específicos do PDV, independentes dos destaques da loja online.
+// Usuário autenticado só altera produtos da própria empresa.
+productsRoutes.patch("/:id/pdv-favorite", async (req: AuthenticatedRequest, res) => {
+  if (!req.user) return res.status(401).json({ message: "Não autenticado." });
+  if (typeof req.body?.isFavorite !== "boolean") {
+    return res.status(400).json({ message: "Informe se o produto é favorito." });
+  }
+  try {
+    const changed = await prisma.product.updateMany({
+      where: { id: req.params.id, marketId: req.user.marketId, isActive: true },
+      data: { isPdvFavorite: req.body.isFavorite }
+    });
+    if (changed.count === 0) return res.status(404).json({ message: "Produto ativo não encontrado nesta empresa." });
+    const product = await prisma.product.findFirst({ where: { id: req.params.id, marketId: req.user.marketId } });
+    return res.json({ product });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: "Erro ao atualizar favorito do caixa." });
+  }
+});
+
 productsRoutes.delete("/:id", async (req: AuthenticatedRequest, res) => {
   if (!req.user) return res.status(401).json({ message: "Não autenticado." });
   if (!["OWNER", "MANAGER"].includes(req.user.role)) {
