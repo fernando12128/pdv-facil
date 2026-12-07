@@ -21,6 +21,9 @@ export type Sale = {
   fiscalStatus: "NOT_REQUESTED" | "AWAITING_INTEGRATION" | string;
   recipientTaxId?: string | null;
   paymentMethod: string;
+  terminalRuleId?: string | null;
+  terminalProviderName?: string | null;
+  paymentConfirmationMode?: string;
   discount: number;
   subtotal: number;
   total: number;
@@ -38,6 +41,8 @@ export type CreateSaleData = {
   fiscalDocumentType?: "NONE" | "NFCE" | "NFE";
   recipientTaxId?: string;
   paymentMethod: string;
+  terminalRuleId?: string;
+  manualPaymentConfirmed?: boolean;
   discount: number;
   items: {
     productId: string;
