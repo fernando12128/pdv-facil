@@ -3,7 +3,7 @@ import { Eye, Printer } from "lucide-react";
 import AdminLayout from "../../components/layout/AdminLayout";
 import type { AppPage } from "../../components/Sidebar/Sidebar";
 import { listSalesRequest, type Sale } from "../../services/salesService";
-import { fiscalService, type NfeRecipient, type NfeSimulation } from "../../services/fiscalService";
+import { fiscalService, type NfeRecipient, type NfeSimulation, type FiscalDocumentSummary } from "../../services/fiscalService";
 import { renderNonFiscalReceipt } from "../../utils/printReceipt";
 
 type Props = { onLogout: () => void; onNavigate: (page: AppPage) => void };
@@ -33,6 +33,7 @@ export default function SalesPage({ onLogout, onNavigate }: Props) {
   const [showSimulation, setShowSimulation] = useState(false);
   const [recipient, setRecipient] = useState<NfeRecipient>(emptyRecipient);
   const [simulation, setSimulation] = useState<NfeSimulation | null>(null);
+  const [fiscalDocument, setFiscalDocument] = useState<FiscalDocumentSummary | null>(null);
   const [simulating, setSimulating] = useState(false);
 
   useEffect(() => {
@@ -65,6 +66,12 @@ export default function SalesPage({ onLogout, onNavigate }: Props) {
   }
   function openSale(sale: Sale) {
     setSelected(sale);
+    setFiscalDocument(null);
+    if (sale.fiscalDocumentType !== "NONE") {
+      void fiscalService.documentForSale(sale.id).then(({ document }) => {
+        setFiscalDocument(document);
+      }).catch(() => {});
+    }
     setShowSimulation(false);
     setRecipient({ ...emptyRecipient, name: sale.customerName || "" });
     setSimulation(null);
@@ -105,6 +112,16 @@ export default function SalesPage({ onLogout, onNavigate }: Props) {
               </div>
               {selected.discount > 0 && <div className="detail-line"><span>Desconto</span><span>- {brl(selected.discount)}</span></div>}
               <div className="detail-line"><strong>Total</strong><strong>{brl(selected.total)}</strong></div>
+              <div className="info-box" style={{ marginTop: 12, display: "grid", gap: 7 }}>
+                <strong>Documento fiscal da venda</strong>
+                <span>{selected.fiscalDocumentType === "NFCE" ? "Cupom fiscal" : selected.fiscalDocumentType === "NFE" ? "Nota fiscal" : "Não solicitado"}</span>
+                {selected.fiscalDocumentType !== "NONE" && <>
+                  <span>Status: {fiscalDocument?.status === "PREPARING" ? "Preparação, não transmitido" :
+                    fiscalDocument?.status === "CANCELLED_UNSENT" ? "Cancelado sem emissão" : fiscalDocument?.status || "Aguardando integração"}</span>
+                  {fiscalDocument && <small>Referência interna: {fiscalDocument.reference}</small>}
+                  <small>Esta tela não confirma emissão ou autorização da SEFAZ.</small>
+                </>}
+              </div>
               <div className="info-box" style={{ marginTop: 12 }}>
                 <strong>NF-e modelo 55: testes disponíveis</strong>
                 <p>Simulação local de preenchimento, sem emissão e sem validade fiscal. Os dados não são transmitidos à SEFAZ nem à Focus NFe.</p>
