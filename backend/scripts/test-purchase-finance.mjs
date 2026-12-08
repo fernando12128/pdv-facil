@@ -532,6 +532,25 @@ try {
   assert(nfeDocument.status === 200 && nfeDocument.data.document.model === "NFE" &&
     nfeDocument.data.document.reference === trackedDocument.reference,
     "Trocar tipo de documento ainda não emitido mantém referência idempotente");
+  const noIssueSale = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "fiscal-then-sale-cancel",
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(noIssueSale.status === 201, "Venda de teste para cancelamento fiscal sem transmissão");
+  const setNoIssueFiscal = await request(`/sales/${noIssueSale.data.sale.id}/fiscal-choice`, {
+    token: tokenA, method: "PATCH", body: { fiscalDocumentType: "NFCE" }
+  });
+  assert(setNoIssueFiscal.status === 200, "Documento fiscal de teste registrado");
+  const undoNoIssueSale = await request(`/sales/${noIssueSale.data.sale.id}/cancel`, {
+    token: tokenA, method: "PATCH", body: { reason: "Venda desfeita durante teste interno" }
+  });
+  assert(undoNoIssueSale.status === 200, "Venda sem emissão fiscal pode ser cancelada");
+  const cancelledFiscalDoc = await request(`/fiscal/documents/${noIssueSale.data.sale.id}`, {
+    token: tokenA
+  });
+  assert(cancelledFiscalDoc.status === 200 && cancelledFiscalDoc.data.document.status === "CANCELLED_UNSENT",
+    "Cancelamento da venda retira documento não emitido da fila");
   const sale = await request("/sales", { token: tokenA, method: "POST", body: {
     paymentMethod: "PIX", cashSessionId: cashSession.data.session.id, idempotencyKey: "sale-pix-finance-test",
     items: [{ productId: product.data.product.id, quantity: 1 }]
