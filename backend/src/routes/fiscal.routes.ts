@@ -90,6 +90,83 @@ fiscalRoutes.put("/settings", async (req: AuthenticatedRequest, res) => {
   return res.json({ settings, message: "Dados fiscais preparados. Nenhuma emissão está habilitada." });
 });
 
+
+// Diagnóstico de prontidão fiscal, sem qualquer emissão à Focus ou à SEFAZ.
+fiscalRoutes.get("/readiness", async (req: AuthenticatedRequest, res) => {
+  const marketId = req.user!.marketId;
+  const [settings, products, pending] = await Promise.all([
+    prisma.fiscalSettings.findUnique({ where: { marketId } }),
+    prisma.product.findMany({
+      where: { marketId, isActive: true },
+      select: {
+        id: true, name: true, ncm: true, cfop: true, taxSituation: true,
+        fiscalUnit: true, originCode: true
+      }
+    }),
+    prisma.fiscalDocument.count({ where: { marketId, status: "PREPARING" } })
+  ]);
+  const requirements = [
+    ["cnpj", "CNPJ do estabelecimento"], ["legalName", "Razão social"],
+    ["stateRegistration", "Inscrição estadual"], ["taxRegime", "Regime tributário"],
+    ["stateCode", "UF"], ["cityName", "Município"],
+    ["cityIbgeCode", "Código IBGE"], ["postalCode", "CEP"],
+    ["street", "Logradouro"], ["streetNumber", "Número"], ["district", "Bairro"]
+  ] as const;
+  const companyMissing = requirements.filter(([key]) => !settings?.[key]).map(([, label]) => label);
+  const productsMissing = products.flatMap(product => {
+    const fields = ([
+      ["ncm", "NCM"], ["cfop", "CFOP"], ["taxSituation", "CST/CSOSN"],
+      ["fiscalUnit", "Unidade fiscal"], ["originCode", "Origem"]
+    ] as const).filter(([key]) => !product[key]).map(([, label]) => label);
+    return fields.length ? [{ id: product.id, name: product.name, missing: fields }] : [];
+  });
+  return res.json({
+    provider: "FOCUS_NFE",
+    environment: "HOMOLOGATION",
+    issuanceEnabled: false,
+    companyMissing,
+    productsMissing,
+    activeProducts: products.length,
+    pendingDocuments: pending,
+    operationalRequirements: [
+      "Conta Focus NFe com CNPJ real e certificado digital A1",
+      "Token de homologação exclusivo por emitente, configurado apenas no servidor",
+      "Credenciamento estadual, CSC/ID CSC para NFC-e quando exigidos e série fiscal",
+      "Regras tributárias (ICMS, PIS, COFINS, CFOP, descontos, impostos e totais) revisadas pela contabilidade",
+      "Integração segura de envio e consulta, armazenamento de XML/DANFE, cancelamento e contingência",
+      "Homologação ponta a ponta com testes de rejeição e transmissão antes da produção"
+    ],
+    readyToIssue: false,
+    notice: "Dados cadastrais não equivalem a autorização fiscal. Emissão bloqueada até homologação."
+  });
+});
+
+fiscalRoutes.get("/documents", async (req: AuthenticatedRequest, res) => {
+  if (!canManage(req)) return res.status(403).json({ message: "Sem permissão para consultar documentos fiscais." });
+  const docs = await prisma.fiscalDocument.findMany({
+    where: { marketId: req.user!.marketId },
+    select: {
+      id: true, saleId: true, reference: true, model: true, status: true,
+      providerStatus: true, accessKey: true, lastError: true, createdAt: true, updatedAt: true
+    },
+    orderBy: { createdAt: "desc" },
+    take: 100
+  });
+  return res.json({ documents: docs, notice: "Documentos em PREPARING não foram enviados à SEFAZ." });
+});
+
+fiscalRoutes.get("/documents/:saleId", async (req: AuthenticatedRequest, res) => {
+  const document = await prisma.fiscalDocument.findFirst({
+    where: { marketId: req.user!.marketId, saleId: req.params.saleId },
+    select: {
+      id: true, saleId: true, reference: true, model: true, status: true,
+      providerStatus: true, accessKey: true, lastError: true, createdAt: true, updatedAt: true
+    }
+  });
+  if (!document) return res.status(404).json({ message: "Documento fiscal não localizado para esta venda." });
+  return res.json({ document });
+});
+
 // Prévia não fiscal de uma venda já concluída. A configuração ainda não habilita transmissão à SEFAZ.
 fiscalRoutes.get("/sales/:saleId/preview", async (req: AuthenticatedRequest, res) => {
   const marketId = req.user!.marketId;
