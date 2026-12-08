@@ -80,6 +80,7 @@ model Market {
   financeAuditLogs FinanceAuditLog[]
   cardFeeRules CardFeeRule[]
   fiscalSettings FiscalSettings?
+  fiscalDocuments FiscalDocument[]
 }
 
 enum UserRole {
@@ -164,6 +165,7 @@ model ProductSale {
   market      Market       @relation(fields: [marketId], references: [id])
   cashSession CashSession? @relation(fields: [cashSessionId], references: [id])
   bankSettlement BankTransactionSale?
+  fiscalDocument FiscalDocument?
   items       SaleItem[]
 
   @@index([marketId])
@@ -589,4 +591,31 @@ model FiscalSettings {
   createdAt DateTime @default(now())
 
   market Market @relation(fields: [marketId], references: [id], onDelete: Cascade)
+}
+
+/**
+ * Documento fiscal a emitir/consultar. O registro local não constitui emissão.
+ * Referência determinística por venda, isolada pelo mercado.
+ */
+model FiscalDocument {
+  id String @id @default(uuid())
+  marketId String
+  saleId String @unique
+  reference String @unique
+  model String
+  provider String @default("FOCUS_NFE")
+  environment String @default("HOMOLOGATION")
+  status String @default("PREPARING")
+  providerStatus String?
+  accessKey String?
+  xmlPath String?
+  printPath String?
+  lastError String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  market Market @relation(fields: [marketId], references: [id], onDelete: Cascade)
+  sale ProductSale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  @@index([marketId, status])
 }
