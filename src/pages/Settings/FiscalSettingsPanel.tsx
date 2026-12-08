@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fiscalService, type FiscalSettingsInput } from "../../services/fiscalService";
+import { fiscalService, type FiscalReadiness, type FiscalSettingsInput } from "../../services/fiscalService";
 
 const empty: FiscalSettingsInput = {
   legalName: "", tradeName: "", cnpj: "", stateRegistration: "", taxRegime: "",
@@ -35,8 +35,10 @@ export default function FiscalSettingsPanel() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [readiness, setReadiness] = useState<FiscalReadiness | null>(null);
 
   useEffect(() => {
+    void fiscalService.readiness().then(setReadiness).catch(() => {});
     fiscalService.settings().then(({ settings }) => {
       setForm({
         ...empty, ...Object.fromEntries(Object.entries(empty).map(([key]) => [key,
@@ -50,6 +52,7 @@ export default function FiscalSettingsPanel() {
     try {
       const response = await fiscalService.saveSettings(form);
       setSuccess(response.message);
+      setReadiness(await fiscalService.readiness());
     } catch (err) { setError(err instanceof Error ? err.message : "Não foi possível salvar os dados fiscais."); }
     finally { setSaving(false); }
   }
@@ -61,6 +64,29 @@ export default function FiscalSettingsPanel() {
         <strong>Emissão fiscal desativada.</strong> Esta etapa prepara o cadastro para futura integração Focus NFe.
         O ambiente planejado é homologação. Nenhum documento será transmitido à SEFAZ e nenhum token será solicitado aqui.
       </div>
+      {readiness && <div className="info-box" style={{ display: "grid", gap: 9 }}>
+        <strong>Diagnóstico da preparação fiscal</strong>
+        <p style={{ margin: 0 }}>
+          {readiness.activeProducts} produtos ativos · {readiness.pendingDocuments} solicitações fiscais ainda não transmitidas
+        </p>
+        {readiness.companyMissing.length > 0
+          ? <div><strong>Cadastro da empresa pendente:</strong>
+              <p>{readiness.companyMissing.join(", ")}</p></div>
+          : <p>Dados cadastrais básicos do emitente preenchidos.</p>}
+        {readiness.productsMissing.length > 0
+          ? <div><strong>Produtos com dados fiscais incompletos ({readiness.productsMissing.length}):</strong>
+              <ul style={{ margin: "5px 0", paddingLeft: 19 }}>
+                {readiness.productsMissing.slice(0, 8).map(product =>
+                  <li key={product.id}>{product.name}: {product.missing.join(", ")}</li>)}
+                {readiness.productsMissing.length > 8 && <li>Mais {readiness.productsMissing.length - 8} produtos...</li>}
+              </ul></div>
+          : <p>Campos fiscais básicos dos produtos ativos preenchidos.</p>}
+        <strong>Antes de emitir em homologação, ainda precisaremos de:</strong>
+        <ul style={{ margin: "4px 0", paddingLeft: 20 }}>
+          {readiness.operationalRequirements.map(item => <li key={item}>{item}</li>)}
+        </ul>
+        <p style={{ margin: 0, fontSize: 12 }}>{readiness.notice}</p>
+      </div>}
       <div className="grid-2">
         {labels.map(([field, label, placeholder]) => <div className="field" key={field}>
           <label>{label}</label>
