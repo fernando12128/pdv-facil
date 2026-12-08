@@ -518,6 +518,10 @@ salesRoutes.patch("/:id/cancel", async (req: AuthenticatedRequest, res) => {
       });
       if (!current) throw new HttpError(404, "Venda não encontrada.");
       if (current.status !== "COMPLETED") throw new HttpError(409, "A venda já foi cancelada.");
+      const fiscalDoc = await tx.fiscalDocument.findUnique({ where: { saleId: current.id } });
+      if (fiscalDoc && fiscalDoc.status !== "PREPARING" && fiscalDoc.status !== "CANCELLED_UNSENT") {
+        throw new HttpError(409, "Documento fiscal em processamento ou autorizado. Realize o cancelamento fiscal correspondente antes de cancelar a venda.");
+      }
 
       const changed = await tx.productSale.updateMany({
         where: { id: current.id, marketId: req.user!.marketId, status: "COMPLETED" },
@@ -525,6 +529,12 @@ salesRoutes.patch("/:id/cancel", async (req: AuthenticatedRequest, res) => {
           ...(current.fiscalStatus === "AWAITING_INTEGRATION" ? { fiscalStatus: "CANCELLED_NOT_EMITTED" } : {}) },
       });
       if (changed.count !== 1) throw new HttpError(409, "A venda já foi cancelada.");
+      if (fiscalDoc && fiscalDoc.status === "PREPARING") {
+        await tx.fiscalDocument.update({
+          where: { id: fiscalDoc.id },
+          data: { status: "CANCELLED_UNSENT", lastError: null }
+        });
+      }
 
       for (const item of current.items) {
         await tx.product.updateMany({
