@@ -57,6 +57,7 @@ export type FiscalDocumentSummary = {
 export const fiscalService = {
   readiness: () => apiRequest<FiscalReadiness>("/fiscal/readiness", { token: token() }),
   documents: () => apiRequest<{ documents: FiscalDocumentSummary[]; notice: string }>("/fiscal/documents", { token: token() }),
+  documentForSale: (saleId: string) => apiRequest<{ document: FiscalDocumentSummary }>(`/fiscal/documents/${encodeURIComponent(saleId)}`, { token: token() }),
   settings: () => apiRequest<{
     settings: FiscalSettings;
     integration: { provider: string; status: string; apiCallsEnabled: false; mode: string; message: string };
