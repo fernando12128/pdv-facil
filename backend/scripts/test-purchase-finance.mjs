@@ -70,6 +70,14 @@ try {
   assert(ready, "API iniciada", serverLogs);
   const tokenA = await register("a");
   const tokenB = await register("b");
+  const readinessInitial = await request("/fiscal/readiness", { token: tokenA });
+  assert(readinessInitial.status === 200 && readinessInitial.data.readyToIssue === false &&
+    readinessInitial.data.issuanceEnabled === false,
+    "Diagnóstico fiscal nunca indica emissão habilitada sem credenciamento");
+  const initialDocuments = await request("/fiscal/documents", { token: tokenA });
+  assert(initialDocuments.status === 200 && initialDocuments.data.documents.length === 0,
+    "Fila de documentos fiscais inicia vazia");
+
   const product = await request("/products", { token: tokenA, method: "POST", body: {
     name: "Produto Teste", salePrice: 20, cost: 10, stock: 5
   } });
@@ -500,6 +508,14 @@ try {
     fiscalAfterPayment.data.sale.fiscalStatus === "AWAITING_INTEGRATION" &&
     fiscalAfterPayment.data.sale.recipientTaxId === "11222333000181",
     "Cupom fiscal com CNPJ informado só após venda, sem transmissão");
+
+  const fiscalDocuments = await request("/fiscal/documents", { token: tokenA });
+  const trackedDocument = fiscalDocuments.data.documents.find(doc => doc.saleId === manualTerminalSale.data.sale.id);
+  assert(fiscalDocuments.status === 200 && trackedDocument?.model === "NFCE" &&
+    trackedDocument?.status === "PREPARING" && /^pdv[a-zA-Z0-9]+$/.test(trackedDocument.reference),
+    "Escolha fiscal gera referência persistente, sem emitir documento");
+  const docOtherTenant = await request(`/fiscal/documents/${manualTerminalSale.data.sale.id}`, { token: tokenB });
+  assert(docOtherTenant.status === 404, "Documento fiscal isolado por empresa");
   const wrongFiscalId = await request(`/sales/${manualTerminalSale.data.sale.id}/fiscal-choice`, {
     token: tokenB, method: "PATCH", body: { fiscalDocumentType: "NFCE" }
   });
@@ -511,6 +527,11 @@ try {
   });
   assert(fiscalAfterNfe.status === 200 && fiscalAfterNfe.data.sale.fiscalDocumentType === "NFE",
     "Escolha pós-venda de nota fiscal modelo 55 aceita CNPJ e razão social");
+
+  const nfeDocument = await request(`/fiscal/documents/${manualTerminalSale.data.sale.id}`, { token: tokenA });
+  assert(nfeDocument.status === 200 && nfeDocument.data.document.model === "NFE" &&
+    nfeDocument.data.document.reference === trackedDocument.reference,
+    "Trocar tipo de documento ainda não emitido mantém referência idempotente");
   const sale = await request("/sales", { token: tokenA, method: "POST", body: {
     paymentMethod: "PIX", cashSessionId: cashSession.data.session.id, idempotencyKey: "sale-pix-finance-test",
     items: [{ productId: product.data.product.id, quantity: 1 }]
