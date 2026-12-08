@@ -42,7 +42,21 @@ export type NfeSimulation = {
   mode: "LOCAL_MOCK"; documentType: "NFE_55_DRAFT"; canTransmit: false;
   validBasicData: boolean; errors: string[]; preview: Record<string, unknown>; notice: string;
 };
+export type FiscalReadiness = {
+  provider: "FOCUS_NFE"; environment: "HOMOLOGATION"; issuanceEnabled: false;
+  companyMissing: string[];
+  productsMissing: Array<{ id: string; name: string; missing: string[] }>;
+  activeProducts: number; pendingDocuments: number;
+  operationalRequirements: string[]; readyToIssue: false; notice: string;
+};
+export type FiscalDocumentSummary = {
+  id: string; saleId: string; reference: string; model: "NFCE" | "NFE";
+  status: string; providerStatus: string | null; accessKey: string | null;
+  lastError: string | null; createdAt: string; updatedAt: string;
+};
 export const fiscalService = {
+  readiness: () => apiRequest<FiscalReadiness>("/fiscal/readiness", { token: token() }),
+  documents: () => apiRequest<{ documents: FiscalDocumentSummary[]; notice: string }>("/fiscal/documents", { token: token() }),
   settings: () => apiRequest<{
     settings: FiscalSettings;
     integration: { provider: string; status: string; apiCallsEnabled: false; mode: string; message: string };
