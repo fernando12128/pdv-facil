@@ -471,6 +471,24 @@ salesRoutes.patch("/:id/fiscal-choice", async (req: AuthenticatedRequest, res) =
         }
       });
       if (claimed.count !== 1) return { status: 409, message: "Documento fiscal alterado simultaneamente." };
+      const existingDoc = await tx.fiscalDocument.findUnique({ where: { saleId: current.id } });
+      if (existingDoc && existingDoc.status !== "PREPARING") {
+        throw new HttpError(409, "Documento fiscal já em processamento. Consulte o status antes de alterar.");
+      }
+      if (fiscalDocumentType === "NONE") {
+        if (existingDoc) await tx.fiscalDocument.delete({ where: { id: existingDoc.id } });
+      } else {
+        // A referência não muda após tentativas futuras de emissão: evita notas duplicadas.
+        const reference = "pdv" + current.id.replace(/[^a-zA-Z0-9]/g, "");
+        await tx.fiscalDocument.upsert({
+          where: { saleId: current.id },
+          create: {
+            marketId: req.user!.marketId, saleId: current.id, reference,
+            model: fiscalDocumentType, status: "PREPARING"
+          },
+          update: { model: fiscalDocumentType }
+        });
+      }
       return { status: 200, sale: await tx.productSale.findFirst({
         where: { id: current.id, marketId: req.user!.marketId },
         include: { items: true }
@@ -479,6 +497,7 @@ salesRoutes.patch("/:id/fiscal-choice", async (req: AuthenticatedRequest, res) =
     if (updated.status !== 200) return res.status(updated.status).json({ message: updated.message });
     return res.json({ sale: updated.sale, message: "Preferência fiscal registrada sem emissão." });
   } catch (error) {
+    if (error instanceof HttpError) return res.status(error.statusCode).json({ message: error.message });
     console.error(error);
     return res.status(500).json({ message: "Erro ao registrar a preferência fiscal." });
   }
