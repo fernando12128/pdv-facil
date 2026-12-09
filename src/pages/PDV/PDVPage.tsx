@@ -409,11 +409,16 @@ export default function PDVPage({ onNavigate }: Props) {
   }
 
   useEffect(() => {
+    if (session && checkoutStage === "SCANNING" && !receipt) scannerRef.current?.focus();
+  }, [session, checkoutStage, receipt]);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "F8" || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+      if (!["F8", "F9"].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
       if (!session || checkoutStage !== "SCANNING" || receipt || movement || closingOpen || paymentReviewOpen) return;
       event.preventDefault();
-      continueCheckout();
+      if (event.key === "F8") continueCheckout();
+      if (event.key === "F9") scannerRef.current?.focus();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -518,7 +523,7 @@ export default function PDVPage({ onNavigate }: Props) {
                   onChange={e => setScannerInput(e.target.value)} disabled={checkoutStage !== "SCANNING"} />
                 <button type="submit" disabled={checkoutStage !== "SCANNING" || !scannerInput.trim()}>Adicionar</button>
               </div>
-              <small>Exemplo: 2*2222 adiciona duas unidades. F8 continua a venda.</small>
+              <small>Exemplo: 2*2222 adiciona duas unidades. F8 continua · F9 foca o leitor.</small>
             </form>
             <div className="pdv-catalog-header">
               <div className="search-box"><Search /><input aria-label="Buscar produtos por nome, SKU ou código de barras"
@@ -678,7 +683,7 @@ export default function PDVPage({ onNavigate }: Props) {
 
       {paymentReviewOpen && !receipt && <div className="movement-backdrop" role="presentation">
         <section className="movement-modal pdv-payment-step" role="dialog" aria-modal="true" aria-label="Confirmar pagamento">
-          <div className="pdv-payment-step-index">ETAPA 1 DE 2 · PAGAMENTO</div>
+          <div className="pdv-payment-step-index">ETAPA 3 DE 3 · PAGAMENTO</div>
           <h2>{electronicPayment ? "Verificar pagamento" : "Receber em dinheiro"}</h2>
           <strong className="pdv-payment-amount">{brl(total)}</strong>
           <label htmlFor="pdv-payment-method">Forma de pagamento</label>
@@ -736,7 +741,7 @@ export default function PDVPage({ onNavigate }: Props) {
 
       {receipt && <div className="movement-backdrop">
         <section className="movement-modal receipt-modal pdv-postpayment" role="dialog" aria-modal="true" aria-label="Documento após venda">
-          <div className="pdv-payment-step-index">ETAPA 2 DE 2 · DOCUMENTO</div>
+          <div className="pdv-payment-step-index">VENDA REGISTRADA · DOCUMENTO</div>
           <div className="receipt-print-area">
             <div className="receipt-icon"><Store /></div>
             <h2>Venda registrada</h2>
