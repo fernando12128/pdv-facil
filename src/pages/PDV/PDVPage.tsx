@@ -758,7 +758,7 @@ export default function PDVPage({ onNavigate }: Props) {
                 disabled={fiscalChoiceSaving}
                 onClick={() => {
                   setFiscalDocumentType("NFCE"); setError("");
-                  if (selectedCustomer?.document) setRecipientTaxId(selectedCustomer.document.replace(/\D/g, "").slice(0, 14));
+                  if (nfpRequested && selectedCustomer?.document) setRecipientTaxId(selectedCustomer.document.replace(/\D/g, "").slice(0, 14));
                 }}>Cupom fiscal</button>
               <button type="button" className={fiscalDocumentType === "NFE" ? "active" : ""}
                 disabled={fiscalChoiceSaving}
