@@ -318,6 +318,7 @@ export default function PDVPage({ onNavigate }: Props) {
   function startPaymentReview() {
     if (!cart.length || discountExceedsSubtotal || total <= 0) return;
     if (nfpRequested === null) { setError("Confirme se o consumidor deseja informar CPF ou CNPJ."); return; }
+    if (documentConflict) { setError("Documento diferente do cliente cadastrado."); return; }
     if (nfpRequested && ![11, 14].includes(recipientTaxId.length)) {
       setError("Informe o CPF ou CNPJ do consumidor com 11 ou 14 dígitos."); return;
     }
@@ -380,7 +381,19 @@ export default function PDVPage({ onNavigate }: Props) {
         idempotencyKey: pendingSaleRef.current.key,
       });
       setReceipt(response.sale);
-      setFiscalDocumentType("NONE");
+      // Registrar NFC-e com consumidor identificado ou não, SEM emissão.
+      try {
+        const fiscal = await setSaleFiscalChoiceRequest(response.sale.id, {
+          fiscalDocumentType: "NFCE",
+          recipientTaxId: nfpRequested ? recipientTaxId : "",
+          customerName: response.sale.customerName || ""
+        });
+        setReceipt(fiscal.sale);
+        setFiscalDocumentType("NFCE");
+      } catch (fiscalError) {
+        setError(fiscalError instanceof Error ? fiscalError.message :
+          "Venda registrada, mas documento fiscal não preparado. Consulte Vendas.");
+      }
       setPaymentReviewOpen(false);
       setCart([]);
       setScannerInput("");
@@ -394,6 +407,17 @@ export default function PDVPage({ onNavigate }: Props) {
       setSaving(false);
     }
   }
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "F8" || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+      if (!session || checkoutStage !== "SCANNING" || receipt || movement || closingOpen || paymentReviewOpen) return;
+      event.preventDefault();
+      continueCheckout();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [checkoutStage, session, receipt, movement, closingOpen, paymentReviewOpen, cart, discount]);
 
   if (loading) return <main className="cash-closed-screen"><span>Carregando...</span></main>;
 
@@ -538,6 +562,33 @@ export default function PDVPage({ onNavigate }: Props) {
             <h2>Resumo da venda</h2>
           <div className="cart-footer">
             <div className="cart-divider" />
+            <div className="cart-row-inputs"><input className={discountExceedsSubtotal ? "input-invalid" : ""} aria-label="Desconto em reais" title="Desconto em reais" type="number" min="0" max={subtotal || undefined} step="0.01" placeholder="Desconto (R$)" value={discount} disabled={checkoutStage !== "SCANNING"} onChange={(e) => setDiscount(e.target.value)} /></div>
+            {discountExceedsSubtotal && <p className="cart-validation-error">O desconto não pode ser maior que o subtotal.</p>}
+            <div className="subtotal-row"><span>Subtotal</span><span>{brl(subtotal)}</span></div>
+            <div className="total-row"><strong>Total</strong><strong>{brl(total)}</strong></div>
+            <div className="cart-actions"><button className="clear-button" onClick={clear}><Trash2 /> Limpar</button><button className="finish-button" disabled={!cart.length || saving || discountExceedsSubtotal || total <= 0 || checkoutStage !== "SCANNING"} onClick={continueCheckout}>Continuar venda · F8</button></div>
+          </div>
+          </section>
+        </div>
+
+        <section className="cart-panel">
+          <div className="cart-header"><div className="cart-title"><ShoppingCart /><strong>Carrinho</strong></div><span className="cart-count">{totalItems} {totalItems === 1 ? "item" : "itens"}</span></div>
+          {!cart.length ? <div className="cart-empty">Adicione produtos</div> : <div className="cart-items">{cart.map((item) => <article className="cart-item" key={item.product.id}>
+            <div className="cart-item-info"><strong>{item.product.name}</strong><span>{brl(item.product.salePrice)}</span></div>
+            <div className="cart-item-controls"><button onClick={() => changeQuantity(item.product.id, -1)}>-</button><span>{item.quantity}</span><button onClick={() => changeQuantity(item.product.id, 1)}>+</button></div>
+            <div className="cart-item-total"><strong>{brl(item.product.salePrice * item.quantity)}</strong><button onClick={() => setCart((current) => current.filter((value) => value.product.id !== item.product.id))}>remover</button></div>
+          </article>)}</div>}
+
+        </section>
+      </div>
+
+      {(checkoutStage === "CUSTOMER" || checkoutStage === "NFP") && !receipt && <div className="movement-backdrop">
+        <section className="movement-modal pdv-flow-dialog" role="dialog" aria-modal="true"
+          aria-label={checkoutStage === "CUSTOMER" ? "Cliente da loja" : "Nota Fiscal Paulista"}>
+          <div className="pdv-payment-step-index">{checkoutStage === "CUSTOMER" ? "ETAPA 1 DE 3 · CLIENTE" : "ETAPA 2 DE 3 · NOTA FISCAL PAULISTA"}</div>
+          {checkoutStage === "CUSTOMER" ? <>
+            <h2>Cliente da loja?</h2>
+            <p>Associe a venda a um cliente cadastrado, caso ele participe do programa de fidelidade.</p>
             <div className="pdv-customer-box">
               <label htmlFor="pdv-customer-search">Cliente da venda (opcional)</label>
               <input id="pdv-customer-search" className="customer-input" autoComplete="off"
@@ -575,32 +626,66 @@ export default function PDVPage({ onNavigate }: Props) {
                 Nome digitado livremente: não está vinculado à tabela de Clientes. Selecione um resultado para associar.
               </small>}
             </div>
-            <div className="cart-row-inputs"><label className="select-wrapper"><select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>{(payments.length ? payments : [{ id: "cash", type: "CASH", isEnabled: true } as PaymentSetting]).map((item) => <option key={item.type}>{paymentLabels[item.type]}</option>)}</select><ChevronDown /></label><input className={discountExceedsSubtotal ? "input-invalid" : ""} aria-label="Desconto em reais" title="Desconto em reais" type="number" min="0" max={subtotal || undefined} step="0.01" placeholder="Desconto (R$)" value={discount} onChange={(e) => setDiscount(e.target.value)} /></div>
-            {discountExceedsSubtotal && <p className="cart-validation-error">O desconto não pode ser maior que o subtotal.</p>}
-            <div className="subtotal-row"><span>Subtotal</span><span>{brl(subtotal)}</span></div>
-            <div className="total-row"><strong>Total</strong><strong>{brl(total)}</strong></div>
-            <div className="cart-actions"><button className="clear-button" onClick={clear}><Trash2 /> Limpar</button><button className="finish-button" disabled={!cart.length || saving || discountExceedsSubtotal || total <= 0 || checkoutStage !== "SCANNING"} onClick={continueCheckout}>Continuar venda · F8</button></div>
+
+            <div className="pdv-wizard-options">
+              <button type="button" className="pdv-wizard-primary" onClick={() => {
+                setCheckoutStage("NFP"); setCustomerPickerOpen(false);
+              }} disabled={!selectedCustomerId}>Sim, cliente selecionado</button>
+              <button type="button" onClick={() => {
+                setSelectedCustomerId(null); setCustomerName(""); setCustomerPickerOpen(false);
+                setCheckoutStage("NFP");
+              }}>Não, venda avulsa</button>
+            </div>
+            <p className="pdv-fidelity-note">Cashback ainda não está ativo. Nenhum crédito será concedido nesta versão.</p>
+          </> : <>
+            <h2>CPF ou CNPJ na Nota Fiscal Paulista?</h2>
+            <p>O comprador deseja informar CPF ou CNPJ no documento fiscal?</p>
+            <div className="pdv-wizard-options">
+              <button type="button" className={nfpRequested === true ? "pdv-wizard-primary" : ""}
+                onClick={() => {
+                  setNfpRequested(true);
+                  if (selectedCustomer?.document) setRecipientTaxId(selectedCustomer.document.replace(/\D/g, "").slice(0, 14));
+                }}>Sim</button>
+              <button type="button" className={nfpRequested === false ? "pdv-wizard-primary" : ""}
+                onClick={() => { setNfpRequested(false); setRecipientTaxId(""); }}>Não</button>
+            </div>
+            {nfpRequested === true && <>
+              <label htmlFor="pdv-nfp-document">CPF ou CNPJ do comprador</label>
+              <input id="pdv-nfp-document" className="customer-input" autoComplete="off" inputMode="numeric"
+                placeholder="Digite somente números" value={recipientTaxId} maxLength={14}
+                onChange={event => setRecipientTaxId(event.target.value.replace(/\D/g, "").slice(0, 14))} />
+              {documentConflict && <p className="cart-validation-error">O documento é diferente do cadastrado. Confira o comprador.</p>}
+            </>}
+            {nfpRequested === false && <p className="pdv-fidelity-note">
+              O cupom será preparado como consumidor não identificado, quando permitido. Não usaremos o CNPJ da loja como destinatário.
+            </p>}
+          </>}
+          {error && <p className="pdv-error" role="alert">{error}</p>}
+          <div className="movement-actions">
+            <button type="button" onClick={() => {
+              if (checkoutStage === "NFP") { setCheckoutStage("CUSTOMER"); setNfpRequested(null); }
+              else { setCheckoutStage("SCANNING"); scannerRef.current?.focus(); }
+              setError("");
+            }}>Voltar</button>
+            {checkoutStage === "NFP" && <button type="button"
+              disabled={nfpRequested === null || (nfpRequested && (![11,14].includes(recipientTaxId.length) || documentConflict))}
+              onClick={startPaymentReview}>Continuar para pagamento</button>}
           </div>
-          </section>
-        </div>
-
-        <section className="cart-panel">
-          <div className="cart-header"><div className="cart-title"><ShoppingCart /><strong>Carrinho</strong></div><span className="cart-count">{totalItems} {totalItems === 1 ? "item" : "itens"}</span></div>
-          {!cart.length ? <div className="cart-empty">Adicione produtos</div> : <div className="cart-items">{cart.map((item) => <article className="cart-item" key={item.product.id}>
-            <div className="cart-item-info"><strong>{item.product.name}</strong><span>{brl(item.product.salePrice)}</span></div>
-            <div className="cart-item-controls"><button onClick={() => changeQuantity(item.product.id, -1)}>-</button><span>{item.quantity}</span><button onClick={() => changeQuantity(item.product.id, 1)}>+</button></div>
-            <div className="cart-item-total"><strong>{brl(item.product.salePrice * item.quantity)}</strong><button onClick={() => setCart((current) => current.filter((value) => value.product.id !== item.product.id))}>remover</button></div>
-          </article>)}</div>}
-
         </section>
-      </div>
+      </div>}
 
       {paymentReviewOpen && !receipt && <div className="movement-backdrop" role="presentation">
         <section className="movement-modal pdv-payment-step" role="dialog" aria-modal="true" aria-label="Confirmar pagamento">
           <div className="pdv-payment-step-index">ETAPA 1 DE 2 · PAGAMENTO</div>
           <h2>{electronicPayment ? "Verificar pagamento" : "Receber em dinheiro"}</h2>
           <strong className="pdv-payment-amount">{brl(total)}</strong>
-          <p>{paymentMethod}</p>
+          <label htmlFor="pdv-payment-method">Forma de pagamento</label>
+          <select id="pdv-payment-method" value={paymentMethod} onChange={event => {
+            setPaymentMethod(event.target.value); setSelectedTerminalId("");
+          }}>
+            {(payments.length ? payments : [{ id: "cash", type: "CASH", isEnabled: true } as PaymentSetting]).map(item =>
+              <option key={item.type} value={paymentLabels[item.type]}>{paymentLabels[item.type]}</option>)}
+          </select>
           {electronicPayment && <>
             <label htmlFor="payment-terminal-choice">Maquininha utilizada</label>
             {selectableTerminals.length ? <select id="payment-terminal-choice"
@@ -617,7 +702,7 @@ export default function PDVPage({ onNavigate }: Props) {
           {!electronicPayment && <p className="pdv-payment-notice">Confira o valor recebido antes de confirmar a venda.</p>}
           {error && <p className="pdv-error" role="alert">{error}</p>}
           <div className="movement-actions">
-            <button type="button" disabled={saving} onClick={() => { setPaymentReviewOpen(false); setError(""); }}>Voltar</button>
+            <button type="button" disabled={saving} onClick={() => { setPaymentReviewOpen(false); setCheckoutStage("NFP"); setError(""); }}>Voltar</button>
             <button type="button" disabled={saving} onClick={() => void finishSale()}>
               {saving ? "Registrando..." : electronicPayment ? "Conferi a aprovação na maquininha" : "Recebi o dinheiro"}
             </button>
