@@ -63,6 +63,10 @@ export default function PDVPage({ onNavigate }: Props) {
   const [user, setUser] = useState<MeResponse["user"] | null>(null);
   const [session, setSession] = useState<CashSession | null>(null);
   const [search, setSearch] = useState("");
+  const [scannerInput, setScannerInput] = useState("");
+  const scannerRef = useRef<HTMLInputElement>(null);
+  const [checkoutStage, setCheckoutStage] = useState<"SCANNING" | "CUSTOMER" | "NFP" | "PAYMENT">("SCANNING");
+  const [nfpRequested, setNfpRequested] = useState<boolean | null>(null);
   const [customerName, setCustomerName] = useState("");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
@@ -167,21 +171,57 @@ export default function PDVPage({ onNavigate }: Props) {
     return cart.find((item) => item.product.id === id)?.quantity || 0;
   }
 
-  function add(product: Product) {
+  function add(product: Product, amount = 1): boolean {
     setError("");
-    if (
-      !product.allowBackorder &&
-      (product.stock <= 0 || quantity(product.id) >= product.stock)
-    ) {
-      setError("Estoque insuficiente.");
+    if (!Number.isSafeInteger(amount) || amount < 1 || amount > 999) {
+      setError("Quantidade inválida: informe entre 1 e 999 unidades.");
+      return false;
+    }
+    if (!product.allowBackorder && quantity(product.id) + amount > product.stock) {
+      setError(`Estoque insuficiente para ${product.name}. Disponível: ${Math.max(0, product.stock - quantity(product.id))}.`);
+      return false;
+    }
+    setCart(current => {
+      const found = current.find(item => item.product.id === product.id);
+      return found
+        ? current.map(item => item.product.id === product.id
+          ? { ...item, quantity: item.quantity + amount } : item)
+        : [...current, { product, quantity: amount }];
+    });
+    return true;
+  }
+
+  function scanProduct(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const raw = scannerInput.trim();
+    if (!raw) return;
+    const match = raw.match(/^(\\d{1,3})\\*(.+)$/);
+    const amount = match ? Number(match[1]) : 1;
+    const code = (match ? match[2] : raw).trim();
+    if (!code || !Number.isSafeInteger(amount) || amount < 1 || amount > 999) {
+      setError("Use o código do produto ou quantidade*código, por exemplo: 2*2222.");
       return;
     }
-    setCart((current) => {
-      const found = current.find((item) => item.product.id === product.id);
-      return found
-        ? current.map((item) => item.product.id === product.id ? { ...item, quantity: item.quantity + 1 } : item)
-        : [...current, { product, quantity: 1 }];
-    });
+    const found = products.filter(product =>
+      product.barcode?.trim() === code || product.sku?.trim() === code
+    );
+    if (found.length !== 1) {
+      setError(found.length ? `Código ${code} está duplicado. Corrija o cadastro.` : `Produto com código ${code} não encontrado.`);
+      return;
+    }
+    if (add(found[0], amount)) {
+      setScannerInput("");
+      scannerRef.current?.focus();
+    }
+  }
+
+  function continueCheckout() {
+    if (!cart.length || discountExceedsSubtotal || total <= 0) {
+      setError("Adicione produtos e confira o desconto antes de continuar.");
+      return;
+    }
+    setError("");
+    setCheckoutStage("CUSTOMER");
   }
 
   async function toggleFavorite(product: Product) {
@@ -213,6 +253,9 @@ export default function PDVPage({ onNavigate }: Props) {
 
   function clear() {
     setCart([]);
+    setScannerInput("");
+    setCheckoutStage("SCANNING");
+    setNfpRequested(null);
     setCustomerName("");
     setSelectedCustomerId(null);
     setCustomerPickerOpen(false);
@@ -274,7 +317,12 @@ export default function PDVPage({ onNavigate }: Props) {
 
   function startPaymentReview() {
     if (!cart.length || discountExceedsSubtotal || total <= 0) return;
+    if (nfpRequested === null) { setError("Confirme se o consumidor deseja informar CPF ou CNPJ."); return; }
+    if (nfpRequested && ![11, 14].includes(recipientTaxId.length)) {
+      setError("Informe o CPF ou CNPJ do consumidor com 11 ou 14 dígitos."); return;
+    }
     setError("");
+    setCheckoutStage("PAYMENT");
     setPaymentReviewOpen(true);
   }
 
@@ -335,6 +383,8 @@ export default function PDVPage({ onNavigate }: Props) {
       setFiscalDocumentType("NONE");
       setPaymentReviewOpen(false);
       setCart([]);
+      setScannerInput("");
+      setCheckoutStage("SCANNING");
       setDiscount("");
       pendingSaleRef.current = null;
       await loadProducts();
@@ -436,6 +486,16 @@ export default function PDVPage({ onNavigate }: Props) {
       <div className="pdv-workspace">
         <div className="pdv-left-column">
           <section className="products-panel">
+            <form className="pdv-scanner-box" onSubmit={scanProduct}>
+              <label htmlFor="pdv-scanner-input">Leitor de código de barras / SKU</label>
+              <div className="pdv-scanner-controls">
+                <input id="pdv-scanner-input" ref={scannerRef} value={scannerInput} autoComplete="off"
+                  placeholder="Bipe o produto ou digite 2*2222"
+                  onChange={e => setScannerInput(e.target.value)} disabled={checkoutStage !== "SCANNING"} />
+                <button type="submit" disabled={checkoutStage !== "SCANNING" || !scannerInput.trim()}>Adicionar</button>
+              </div>
+              <small>Exemplo: 2*2222 adiciona duas unidades. F8 continua a venda.</small>
+            </form>
             <div className="pdv-catalog-header">
               <div className="search-box"><Search /><input aria-label="Buscar produtos por nome, SKU ou código de barras"
                 placeholder="Buscar produto..." value={search} onChange={(e) => setSearch(e.target.value)} /></div>
@@ -475,7 +535,7 @@ export default function PDVPage({ onNavigate }: Props) {
           </section>
 
           <section className="pdv-checkout-panel" aria-label="Finalização da venda">
-            <h2>Finalizar venda</h2>
+            <h2>Resumo da venda</h2>
           <div className="cart-footer">
             <div className="cart-divider" />
             <div className="pdv-customer-box">
@@ -519,7 +579,7 @@ export default function PDVPage({ onNavigate }: Props) {
             {discountExceedsSubtotal && <p className="cart-validation-error">O desconto não pode ser maior que o subtotal.</p>}
             <div className="subtotal-row"><span>Subtotal</span><span>{brl(subtotal)}</span></div>
             <div className="total-row"><strong>Total</strong><strong>{brl(total)}</strong></div>
-            <div className="cart-actions"><button className="clear-button" onClick={clear}><Trash2 /> Limpar</button><button className="finish-button" disabled={!cart.length || saving || discountExceedsSubtotal || total <= 0} onClick={startPaymentReview}>Cobrar {brl(total)}</button></div>
+            <div className="cart-actions"><button className="clear-button" onClick={clear}><Trash2 /> Limpar</button><button className="finish-button" disabled={!cart.length || saving || discountExceedsSubtotal || total <= 0 || checkoutStage !== "SCANNING"} onClick={continueCheckout}>Continuar venda · F8</button></div>
           </div>
           </section>
         </div>
