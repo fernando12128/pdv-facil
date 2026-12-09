@@ -318,6 +318,7 @@ export default function PDVPage({ onNavigate }: Props) {
   function startPaymentReview() {
     if (!cart.length || discountExceedsSubtotal || total <= 0) return;
     if (nfpRequested === null) { setError("Confirme se o consumidor deseja informar CPF ou CNPJ."); return; }
+    if (total >= 10000 && !nfpRequested) { setError("Em São Paulo, NFC-e de R$ 10.000 ou mais exige identificação do destinatário."); return; }
     if (documentConflict) { setError("Documento diferente do cliente cadastrado."); return; }
     if (nfpRequested && ![11, 14].includes(recipientTaxId.length)) {
       setError("Informe o CPF ou CNPJ do consumidor com 11 ou 14 dígitos."); return;
@@ -328,7 +329,7 @@ export default function PDVPage({ onNavigate }: Props) {
   }
 
   async function saveFiscalChoice(sale: Sale, type: "NONE" | "NFCE" | "NFE") {
-    if (type === "NFE" && (!sale.customerName || ![11, 14].includes(recipientTaxId.length))) {
+    if (type === "NFE" && (!(sale.customerName || customerName.trim()) || ![11, 14].includes(recipientTaxId.length))) {
       setError("Para preparar Nota fiscal, informe nome e CPF/CNPJ do destinatário.");
       return;
     }
@@ -647,6 +648,7 @@ export default function PDVPage({ onNavigate }: Props) {
                   if (selectedCustomer?.document) setRecipientTaxId(selectedCustomer.document.replace(/\D/g, "").slice(0, 14));
                 }}>Sim</button>
               <button type="button" className={nfpRequested === false ? "pdv-wizard-primary" : ""}
+                disabled={total >= 10000}
                 onClick={() => { setNfpRequested(false); setRecipientTaxId(""); }}>Não</button>
             </div>
             {nfpRequested === true && <>
@@ -656,6 +658,7 @@ export default function PDVPage({ onNavigate }: Props) {
                 onChange={event => setRecipientTaxId(event.target.value.replace(/\D/g, "").slice(0, 14))} />
               {documentConflict && <p className="cart-validation-error">O documento é diferente do cadastrado. Confira o comprador.</p>}
             </>}
+            {total >= 10000 && <p className="pdv-fidelity-note">Em São Paulo, a identificação é obrigatória em NFC-e de R$ 10.000 ou mais. Entrega em domicílio e venda a prazo também exigem dados específicos; esses fluxos fiscais ainda não estão prontos.</p>}
             {nfpRequested === false && <p className="pdv-fidelity-note">
               O cupom será preparado como consumidor não identificado, quando permitido. Não usaremos o CNPJ da loja como destinatário.
             </p>}
