@@ -58,6 +58,7 @@ export default function PDVPage({ onNavigate }: Props) {
   const [selectedTerminalId, setSelectedTerminalId] = useState("");
   const [paymentReviewOpen, setPaymentReviewOpen] = useState(false);
   const [fiscalChoiceSaving, setFiscalChoiceSaving] = useState(false);
+  const [documentEditOpen, setDocumentEditOpen] = useState(false);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [user, setUser] = useState<MeResponse["user"] | null>(null);
   const [session, setSession] = useState<CashSession | null>(null);
@@ -259,6 +260,7 @@ export default function PDVPage({ onNavigate }: Props) {
     setSelectedCustomerId(null);
     setCustomerPickerOpen(false);
     setFiscalDocumentType("NONE");
+    setDocumentEditOpen(false);
     setRecipientTaxId("");
     setPaymentMethod(payments.length ? paymentLabels[payments[0].type] : "Dinheiro");
     setDiscount("");
@@ -390,6 +392,7 @@ export default function PDVPage({ onNavigate }: Props) {
         });
         setReceipt(fiscal.sale);
         setFiscalDocumentType("NFCE");
+        setDocumentEditOpen(false);
       } catch (fiscalError) {
         setError(fiscalError instanceof Error ? fiscalError.message :
           "Venda registrada, mas documento fiscal não preparado. Consulte Vendas.");
@@ -752,7 +755,13 @@ export default function PDVPage({ onNavigate }: Props) {
             <div className="receipt-line receipt-total"><strong>Total</strong><strong>{brl(receipt.total)}</strong></div>
           </div>
           <div className="pdv-document-step">
-            <h3>Qual documento o cliente deseja?</h3>
+            <h3>Documento fiscal da venda</h3>
+            <p className="pdv-fidelity-note">Padrão: Cupom fiscal. O documento ainda não foi emitido pela SEFAZ.</p>
+            <button type="button" className="pdv-document-edit-toggle"
+              onClick={() => setDocumentEditOpen(open => !open)}>
+              {documentEditOpen ? "Fechar alteração" : "Alterar para Nota fiscal ou revisar documento"}
+            </button>
+            {documentEditOpen && <>
             <div className="pdv-document-options">
               <button type="button" className={fiscalDocumentType === "NFCE" ? "active" : ""}
                 disabled={fiscalChoiceSaving}
@@ -786,6 +795,7 @@ export default function PDVPage({ onNavigate }: Props) {
                 onClick={() => void saveFiscalChoice(receipt, fiscalDocumentType)}>
                 {fiscalChoiceSaving ? "Salvando..." : "Registrar escolha do documento"}
               </button>
+            </>}
             </>}
             {receipt.fiscalDocumentType !== "NONE" && <p className="pdv-fiscal-warning" role="status">
               {receipt.fiscalDocumentType === "NFCE" ? "Cupom fiscal" : "Nota fiscal"} solicitado, mas NÃO emitido. Integração fiscal pendente.
