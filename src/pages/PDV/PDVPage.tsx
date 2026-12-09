@@ -195,7 +195,7 @@ export default function PDVPage({ onNavigate }: Props) {
     event.preventDefault();
     const raw = scannerInput.trim();
     if (!raw) return;
-    const match = raw.match(/^(\\d{1,3})\\*(.+)$/);
+    const match = raw.match(/^(\d{1,3})\*(.+)$/);
     const amount = match ? Number(match[1]) : 1;
     const code = (match ? match[2] : raw).trim();
     if (!code || !Number.isSafeInteger(amount) || amount < 1 || amount > 999) {
