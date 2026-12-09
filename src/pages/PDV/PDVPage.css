@@ -1377,3 +1377,34 @@
   color:white; background:#1479ed; font-weight:750; cursor:pointer;
 }
 .pdv-document-save:disabled { opacity:.5; cursor:not-allowed; }
+
+/* Operação por leitor: campo fixo, amplo e pronto para Enter após bip. */
+.pdv-scanner-box {
+  display: grid; gap: 7px; margin-bottom: 13px; padding: 13px;
+  background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 11px;
+}
+.pdv-scanner-box label { color: #1e40af; font-size: 13px; font-weight: 800; }
+.pdv-scanner-box small { font-size: 11px; color: #475569; }
+.pdv-scanner-controls { display:flex; gap:8px; min-width:0; }
+.pdv-scanner-controls input {
+  min-width: 0; flex: 1 1 auto; font-size:16px; padding:12px;
+  border:1px solid #93c5fd; border-radius:8px; background:white;
+}
+.pdv-scanner-controls input:focus { outline:2px solid #2563eb; outline-offset:1px; }
+.pdv-scanner-controls button {
+  padding: 0 15px; border:0; border-radius:8px; cursor:pointer;
+  background:#1d4ed8; color:white; font-weight:750;
+}
+.pdv-scanner-controls button:disabled { opacity:.5; cursor:not-allowed; }
+.pdv-flow-dialog { width:min(510px, calc(100vw - 24px)); max-height:90vh; overflow-y:auto; display:grid; gap:14px; text-align:left; }
+.pdv-flow-dialog h2 { margin:0; font-size:21px; }
+.pdv-flow-dialog > p { margin:0; font-size:13px; line-height:1.5; color:#475569; }
+.pdv-wizard-options { display:flex; flex-wrap:wrap; gap:10px; }
+.pdv-wizard-options button {
+  flex:1 1 135px; min-height:44px; border:1px solid #cbd5e1;
+  background:white; color:#334155; border-radius:9px; font:inherit;
+  font-weight:700; cursor:pointer;
+}
+.pdv-wizard-options button.pdv-wizard-primary { border-color:#2563eb; background:#eff6ff; color:#1d4ed8; }
+.pdv-wizard-options button:disabled { opacity:.45; cursor:not-allowed; }
+.pdv-fidelity-note { font-size:12px; line-height:1.5; color:#64748b; margin:0; }
