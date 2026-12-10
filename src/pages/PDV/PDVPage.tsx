@@ -71,6 +71,11 @@ export default function PDVPage({ onNavigate }: Props) {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [customerPickerOpen, setCustomerPickerOpen] = useState(false);
+  const [newCustomerOpen, setNewCustomerOpen] = useState(false);
+  const [newCustomer, setNewCustomer] = useState({ name: "", phone: "", document: "" });
+  const [registeringCustomer, setRegisteringCustomer] = useState(false);
+  const [cashbackSettings, setCashbackSettings] = useState({ enabled: false, percent: 0 });
+  const [customerBalanceCents, setCustomerBalanceCents] = useState<number | null>(null);
   const [fiscalDocumentType, setFiscalDocumentType] = useState<"NONE" | "NFCE" | "NFE">("NONE");
   const [recipientTaxId, setRecipientTaxId] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("Dinheiro");
@@ -102,7 +107,7 @@ export default function PDVPage({ onNavigate }: Props) {
     try {
       setLoading(true);
       const token = localStorage.getItem("pdv_facil_token");
-      const [current, currentUser, paymentResponse, historyResponse, openResponse, customerResponse, feeResponse] = await Promise.all([
+      const [current, currentUser, paymentResponse, historyResponse, openResponse, customerResponse, feeResponse, loyaltyResponse] = await Promise.all([
         getCurrentCashSession(registerKey),
         token ? meRequest(token) : Promise.resolve(null),
         managementService.payments.list(),
@@ -110,12 +115,14 @@ export default function PDVPage({ onNavigate }: Props) {
         listOpenCashSessions(),
         managementService.customers.list(),
         bankingService.cardFees(),
+        managementService.cashback.get(),
       ]);
       setSession(current.session);
       setHistory(historyResponse.sessions);
       setOpenSessions(openResponse.sessions);
       setCustomers(customerResponse.customers);
       setCardRules(feeResponse.rules);
+      setCashbackSettings(loyaltyResponse);
       setUser(currentUser?.user || null);
       const enabledPayments = paymentResponse.paymentSettings.filter(
         (item) => item.isEnabled
@@ -191,28 +198,73 @@ export default function PDVPage({ onNavigate }: Props) {
     return true;
   }
 
-  function scanProduct(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const raw = scannerInput.trim();
-    if (!raw) return;
-    const match = raw.match(/^(\d{1,3})\*(.+)$/);
+  // Aceita leitura automática (Enter do leitor) tanto no campo de scanner quanto na busca.
+  // A sintaxe 2*2222 é resolvida contra SKU/código de barras EXATO, nunca contra nome.
+  function addScannedCode(input: string): boolean {
+    const raw = input.trim();
+    const match = raw.match(/^(\\d{1,3})\\*([^*]+)$/);
     const amount = match ? Number(match[1]) : 1;
     const code = (match ? match[2] : raw).trim();
-    if (!code || !Number.isSafeInteger(amount) || amount < 1 || amount > 999) {
-      setError("Use o código do produto ou quantidade*código, por exemplo: 2*2222.");
-      return;
+    if (!code || code.includes("*") || !Number.isSafeInteger(amount) || amount < 1 || amount > 999) {
+      setError("Código inválido. Para multiplicar, use quantidade*código, por exemplo: 2*2222.");
+      return false;
     }
-    const found = products.filter(product =>
-      product.barcode?.trim() === code || product.sku?.trim() === code
-    );
+    const found = products.filter(product => product.sku?.trim() === code || product.barcode?.trim() === code);
     if (found.length !== 1) {
-      setError(found.length ? `Código ${code} está duplicado. Corrija o cadastro.` : `Produto com código ${code} não encontrado.`);
-      return;
+      setError(found.length ? `Código ${code} está duplicado nos cadastros.` : `SKU/código de barras ${code} não encontrado.`);
+      return false;
     }
-    if (add(found[0], amount)) {
+    return add(found[0], amount);
+  }
+
+  function scanProduct(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (checkoutStage !== "SCANNING") return;
+    if (addScannedCode(scannerInput)) {
       setScannerInput("");
       scannerRef.current?.focus();
     }
+  }
+
+  function searchProduct(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (checkoutStage !== "SCANNING" || !search.trim()) return;
+    if (addScannedCode(search)) {
+      setSearch("");
+      scannerRef.current?.focus();
+    }
+  }
+
+  function selectCustomer(customer: Customer) {
+    setSelectedCustomerId(customer.id);
+    setCustomerName(customer.name);
+    setCustomerPickerOpen(false);
+    setNewCustomerOpen(false);
+    setCustomerBalanceCents(null);
+    void managementService.cashback.customerBalance(customer.id)
+      .then(result => setCustomerBalanceCents(result.availableCents))
+      .catch(() => setCustomerBalanceCents(null));
+  }
+
+  async function registerCustomer() {
+    if (registeringCustomer) return;
+    const name = newCustomer.name.trim();
+    const document = newCustomer.document.replace(/\\D/g, "");
+    if (name.length < 2 || (document.length !== 0 && document.length !== 11)) {
+      setError("Informe o nome (2 caracteres ou mais) e um CPF com 11 dígitos, se fornecido.");
+      return;
+    }
+    setRegisteringCustomer(true); setError("");
+    try {
+      const result = await managementService.customers.create({
+        name, phone: newCustomer.phone.trim() || null, document: document || null, email: null
+      });
+      setCustomers(current => [result.customer, ...current]);
+      selectCustomer(result.customer);
+      setNewCustomer({ name: "", phone: "", document: "" });
+    } catch (value) {
+      setError(value instanceof Error ? value.message : "Não foi possível cadastrar o cliente.");
+    } finally { setRegisteringCustomer(false); }
   }
 
   function continueCheckout() {
@@ -259,6 +311,8 @@ export default function PDVPage({ onNavigate }: Props) {
     setCustomerName("");
     setSelectedCustomerId(null);
     setCustomerPickerOpen(false);
+    setNewCustomerOpen(false);
+    setCustomerBalanceCents(null);
     setFiscalDocumentType("NONE");
     setDocumentEditOpen(false);
     setRecipientTaxId("");
@@ -529,8 +583,8 @@ export default function PDVPage({ onNavigate }: Props) {
               <small>Exemplo: 2*2222 adiciona duas unidades. F8 continua · F9 foca o leitor.</small>
             </form>
             <div className="pdv-catalog-header">
-              <div className="search-box"><Search /><input aria-label="Buscar produtos por nome, SKU ou código de barras"
-                placeholder="Buscar produto..." value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+              <form className="search-box" onSubmit={searchProduct}><Search /><input aria-label="Buscar produtos por nome, SKU ou código de barras"
+                placeholder="Buscar por nome ou digitar 2*SKU + Enter" value={search} onChange={(e) => setSearch(e.target.value)} /></form>
               <span className="pdv-catalog-count">{filtered.length} produtos</span>
             </div>
             {error && <p className="pdv-error" role="alert">{error}</p>}
