@@ -53,6 +53,8 @@ model Market {
   phone     String?
   address   String?
   cardFeeEstimatesEnabled Boolean @default(true)
+  cashbackEnabled Boolean @default(false)
+  cashbackRateBps Int @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -81,6 +83,7 @@ model Market {
   cardFeeRules CardFeeRule[]
   fiscalSettings FiscalSettings?
   fiscalDocuments FiscalDocument[]
+  cashbackCredits CashbackCredit[]
 }
 
 enum UserRole {
@@ -166,6 +169,7 @@ model ProductSale {
   cashSession CashSession? @relation(fields: [cashSessionId], references: [id])
   bankSettlement BankTransactionSale?
   fiscalDocument FiscalDocument?
+  cashbackCredit CashbackCredit?
   items       SaleItem[]
 
   @@index([marketId])
@@ -315,6 +319,7 @@ model Customer {
 
   market Market @relation(fields: [marketId], references: [id])
   sales ProductSale[]
+  cashbackCredits CashbackCredit[]
 
   @@index([marketId])
 }
@@ -618,4 +623,23 @@ model FiscalDocument {
   sale ProductSale @relation(fields: [saleId], references: [id], onDelete: Cascade)
 
   @@index([marketId, status])
+}
+
+/** Crédito de fidelidade concedido uma vez por venda concluída. Não é saldo sacável. */
+model CashbackCredit {
+  id String @id @default(uuid())
+  marketId String
+  customerId String
+  saleId String @unique
+  amountCents Int
+  rateBps Int
+  status String @default("EARNED")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  market Market @relation(fields: [marketId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  sale ProductSale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  @@index([marketId, customerId, status])
 }
