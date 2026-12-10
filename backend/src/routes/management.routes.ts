@@ -228,6 +228,50 @@ managementRoutes.patch(
   }
 );
 
+// Programa privado da loja: apenas OWNER/MANAGER configuram; não é crédito da Nota Fiscal Paulista.
+managementRoutes.get("/cashback", async (req: AuthenticatedRequest, res) => {
+  const market = await prisma.market.findUnique({
+    where: { id: marketId(req) },
+    select: { cashbackEnabled: true, cashbackRateBps: true }
+  });
+  if (!market) return res.status(404).json({ message: "Empresa não encontrada." });
+  return res.json({ enabled: market.cashbackEnabled, percent: market.cashbackRateBps / 100 });
+});
+managementRoutes.put("/cashback", async (req: AuthenticatedRequest, res) => {
+  if (!req.user || !["OWNER", "MANAGER"].includes(req.user.role)) {
+    return res.status(403).json({ message: "Sem permissão para alterar o cashback." });
+  }
+  const { enabled, percent } = req.body || {};
+  if (typeof enabled !== "boolean" || typeof percent !== "number" ||
+      !Number.isFinite(percent) || percent < 0 || percent > 100 ||
+      !Number.isInteger(Math.round(percent * 100)) ||
+      Math.abs(percent * 100 - Math.round(percent * 100)) > 0.000001) {
+    return res.status(400).json({ message: "Informe ativação e percentual entre 0 e 100, com até duas casas decimais." });
+  }
+  const market = await prisma.market.update({
+    where: { id: marketId(req) },
+    data: { cashbackEnabled: enabled, cashbackRateBps: Math.round(percent * 100) },
+    select: { cashbackEnabled: true, cashbackRateBps: true }
+  });
+  return res.json({ enabled: market.cashbackEnabled, percent: market.cashbackRateBps / 100 });
+});
+managementRoutes.get("/customers/:id/cashback", async (req: AuthenticatedRequest, res) => {
+  const customer = await prisma.customer.findFirst({
+    where: { id: req.params.id, marketId: marketId(req) },
+    select: { id: true, name: true }
+  });
+  if (!customer) return res.status(404).json({ message: "Cliente não encontrado nesta empresa." });
+  const summary = await prisma.cashbackCredit.aggregate({
+    where: { customerId: customer.id, marketId: marketId(req), status: "EARNED" },
+    _sum: { amountCents: true }
+  });
+  return res.json({
+    customerId: customer.id,
+    availableCents: summary._sum.amountCents || 0,
+    warning: "Saldo demonstrativo, ainda não pode ser usado como pagamento."
+  });
+});
+
 managementRoutes.get("/market", async (req: AuthenticatedRequest, res) => {
   const market = await prisma.market.findUnique({
     where: { id: marketId(req) },
