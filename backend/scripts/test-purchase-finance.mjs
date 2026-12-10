@@ -441,6 +441,8 @@ try {
     linkedCustomerSale.data.sale.customerId === customerId &&
     linkedCustomerSale.data.sale.customerName === "Ana Compradora",
     "Venda utiliza ID e nome do cadastro do cliente, ignorando nome falso enviado");
+  const blockedDeleteLoyalCustomer = await request(`/management/customers/${customerId}`, { token: tokenA, method: "DELETE" });
+  assert(blockedDeleteLoyalCustomer.status === 409, "Cliente com histórico de cashback não é excluído");
   const balanceAfterEarn = await request(`/management/customers/${customerId}/cashback`, { token: tokenA });
   assert(balanceAfterEarn.status === 200 && balanceAfterEarn.data.availableCents === 100, "Venda de 20 reais gera um real com cashback de cinco por cento");
   const balanceForeignTenant = await request(`/management/customers/${customerId}/cashback`, { token: tokenB });
