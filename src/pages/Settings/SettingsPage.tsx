@@ -13,8 +13,12 @@ export default function SettingsPage({ onLogout, onNavigate }: Props) {
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
+  const [cashback, setCashback] = useState({ enabled: false, percent: 0 });
+  const [cashbackSaving, setCashbackSaving] = useState(false);
+  const [cashbackFeedback, setCashbackFeedback] = useState("");
 
   useEffect(() => {
+    void managementService.cashback.get().then(setCashback).catch(err => setError(err instanceof Error ? err.message : "Erro ao carregar cashback."));
     managementService.market.get().then(({ market }) => setForm({
       name: market.name,
       ownerName: market.owner.name,
@@ -36,6 +40,17 @@ export default function SettingsPage({ onLogout, onNavigate }: Props) {
     }
   }
 
+  async function saveCashback() {
+    setCashbackSaving(true); setCashbackFeedback(""); setError("");
+    try {
+      const saved = await managementService.cashback.save(cashback);
+      setCashback(saved);
+      setCashbackFeedback("Regras de cashback atualizadas. As vendas anteriores não são recalculadas.");
+    } catch (value) {
+      setError(value instanceof Error ? value.message : "Erro ao salvar cashback.");
+    } finally { setCashbackSaving(false); }
+  }
+
   return (
     <AdminLayout activePage="settings" onNavigate={onNavigate} onLogout={onLogout}>
       <div className="page-stack" style={{ maxWidth: 680 }}>
@@ -50,6 +65,33 @@ export default function SettingsPage({ onLogout, onNavigate }: Props) {
             <div className="field"><label>Telefone</label><input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
             <div className="field"><label>Endereço</label><input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></div>
             <button className="primary-button" onClick={save} disabled={saving}>{saving ? "Salvando..." : "Salvar"}</button>
+          </div>
+        </section>
+        <section className="card" aria-label="Configuração de cashback">
+          <div className="card-header"><h2>Cashback da loja</h2></div>
+          <div className="card-body" style={{ display: "grid", gap: 14 }}>
+            <label className="checkbox-row">
+              <input type="checkbox" checked={cashback.enabled}
+                onChange={event => setCashback(old => ({ ...old, enabled: event.target.checked }))} />
+              <strong>Ativar cashback para clientes cadastrados</strong>
+            </label>
+            <div className="field">
+              <label htmlFor="cashback-percent">Porcentagem sobre o total da venda (%)</label>
+              <input id="cashback-percent" type="number" min={0} max={100} step="0.01"
+                value={cashback.percent} disabled={!cashback.enabled}
+                onChange={event => setCashback(old => ({ ...old, percent: Number(event.target.value) }))} />
+              <small>Exemplo: 5% de uma compra de R$ 100,00 gera R$ 5,00 em créditos.</small>
+            </div>
+            <p style={{ fontSize: 12, color: "var(--muted-foreground)", margin: 0 }}>
+              O crédito é concedido apenas em vendas concluídas vinculadas a cliente cadastrado,
+              e estornado se a venda for cancelada. Resgate dos créditos ainda não está habilitado.
+              Cashback da loja é separado dos créditos da Nota Fiscal Paulista.
+            </p>
+            {cashbackFeedback && <p className="feedback-success" role="status">{cashbackFeedback}</p>}
+            <button className="primary-button" disabled={cashbackSaving}
+              onClick={() => void saveCashback()}>
+              {cashbackSaving ? "Salvando..." : "Salvar regras de cashback"}
+            </button>
           </div>
         </section>
         <FiscalSettingsPanel />
