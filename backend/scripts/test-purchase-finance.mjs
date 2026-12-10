@@ -423,6 +423,12 @@ try {
     }
   });
   assert(wrongRecipient.status === 400, "Documento fiscal divergente do cliente selecionado é bloqueado");
+  const cashbackBefore = await request("/management/cashback", { token: tokenA });
+  assert(cashbackBefore.status === 200 && cashbackBefore.data.enabled === false, "Cashback padrão desativado");
+  const invalidCashback = await request("/management/cashback", { token: tokenA, method: "PUT", body: { enabled: true, percent: 120 } });
+  assert(invalidCashback.status === 400, "Rejeita percentual acima de 100");
+  const setCashback = await request("/management/cashback", { token: tokenA, method: "PUT", body: { enabled: true, percent: 5 } });
+  assert(setCashback.status === 200 && setCashback.data.percent === 5, "Loja configura cashback de cinco por cento");
   const linkedCustomerSale = await request("/sales", {
     token: tokenA, method: "POST", body: {
       paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
