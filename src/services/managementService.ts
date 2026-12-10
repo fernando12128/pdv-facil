@@ -79,6 +79,15 @@ export const managementService = {
         token: token(),
       }),
   },
+  cashback: {
+    get: () => apiRequest<{ enabled: boolean; percent: number }>("/management/cashback", { token: token() }),
+    save: (data: { enabled: boolean; percent: number }) =>
+      apiRequest<{ enabled: boolean; percent: number }>("/management/cashback", { method: "PUT", body: data, token: token() }),
+    customerBalance: (id: string) =>
+      apiRequest<{ customerId: string; availableCents: number; warning: string }>(
+        `/management/customers/${encodeURIComponent(id)}/cashback`, { token: token() }
+      ),
+  },
   customers: {
     list: () =>
       apiRequest<{ customers: Customer[] }>("/management/customers", {
