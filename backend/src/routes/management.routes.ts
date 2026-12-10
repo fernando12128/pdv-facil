@@ -83,6 +83,15 @@ managementRoutes.post("/customers", async (req: AuthenticatedRequest, res) => {
 managementRoutes.delete(
   "/customers/:id",
   async (req: AuthenticatedRequest, res) => {
+    // Não apague créditos e trilha financeira por exclusão acidental do cadastro.
+    const credits = await prisma.cashbackCredit.count({
+      where: { customerId: req.params.id, marketId: marketId(req) }
+    });
+    if (credits > 0) {
+      return res.status(409).json({
+        message: "Cliente possui histórico de cashback. Mantenha o cadastro para preservar os créditos e a auditoria."
+      });
+    }
     const result = await prisma.customer.deleteMany({
       where: { id: req.params.id, marketId: marketId(req) },
     });
