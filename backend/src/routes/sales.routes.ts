@@ -354,6 +354,25 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
         },
       });
 
+      // Fidelidade da loja: crédito uma única vez, no mesmo commit da venda.
+      // Valores em centavos evitam arredondamentos acumulados.
+      if (customer?.id) {
+        const store = await tx.market.findUnique({
+          where: { id: req.user!.marketId },
+          select: { cashbackEnabled: true, cashbackRateBps: true }
+        });
+        if (store?.cashbackEnabled && store.cashbackRateBps > 0) {
+          const earnedCents = Math.round(Math.round(total * 100) * store.cashbackRateBps / 10000);
+          if (earnedCents > 0) await tx.cashbackCredit.create({
+            data: {
+              marketId: req.user!.marketId, customerId: customer.id,
+              saleId: createdSale.id, amountCents: earnedCents,
+              rateBps: store.cashbackRateBps, status: "EARNED"
+            }
+          });
+        }
+      }
+
       for (const item of normalizedItems) {
         const product = productsMap.get(item.productId);
 
@@ -535,6 +554,12 @@ salesRoutes.patch("/:id/cancel", async (req: AuthenticatedRequest, res) => {
           data: { status: "CANCELLED_UNSENT", lastError: null }
         });
       }
+
+      // Cancelamento estorna o benefício da venda, sem apagar histórico.
+      await tx.cashbackCredit.updateMany({
+        where: { saleId: current.id, marketId: req.user!.marketId, status: "EARNED" },
+        data: { status: "REVERSED" }
+      });
 
       for (const item of current.items) {
         await tx.product.updateMany({
