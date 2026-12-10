@@ -202,7 +202,7 @@ export default function PDVPage({ onNavigate }: Props) {
   // A sintaxe 2*2222 é resolvida contra SKU/código de barras EXATO, nunca contra nome.
   function addScannedCode(input: string): boolean {
     const raw = input.trim();
-    const match = raw.match(/^(\\d{1,3})\\*([^*]+)$/);
+    const match = raw.match(/^(\d{1,3})\*([^*]+)$/);
     const amount = match ? Number(match[1]) : 1;
     const code = (match ? match[2] : raw).trim();
     if (!code || code.includes("*") || !Number.isSafeInteger(amount) || amount < 1 || amount > 999) {
@@ -249,7 +249,7 @@ export default function PDVPage({ onNavigate }: Props) {
   async function registerCustomer() {
     if (registeringCustomer) return;
     const name = newCustomer.name.trim();
-    const document = newCustomer.document.replace(/\\D/g, "");
+    const document = newCustomer.document.replace(/\D/g, "");
     if (name.length < 2 || (document.length !== 0 && document.length !== 11)) {
       setError("Informe o nome (2 caracteres ou mais) e um CPF com 11 dígitos, se fornecido.");
       return;
