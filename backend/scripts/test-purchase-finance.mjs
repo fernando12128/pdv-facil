@@ -454,6 +454,14 @@ try {
   assert(previousCustomerSale.status === 200 &&
     previousCustomerSale.data.sale.id === linkedCustomerSale.data.sale.id,
     "Reenvio de venda com cliente continua idempotente");
+  const cashbackAfterRetry = await request(`/management/customers/${customerId}/cashback`, { token: tokenA });
+  assert(cashbackAfterRetry.status === 200 && cashbackAfterRetry.data.availableCents === 100, "Reenvio idempotente não duplica créditos");
+  const cancelCashback = await request(`/sales/${linkedCustomerSale.data.sale.id}/cancel`, { token: tokenA, method: "PATCH", body: { reason: "Teste de estorno de cashback" } });
+  assert(cancelCashback.status === 200, "Cancelamento de venda com cashback");
+  const cashbackAfterCancel = await request(`/management/customers/${customerId}/cashback`, { token: tokenA });
+  assert(cashbackAfterCancel.status === 200 && cashbackAfterCancel.data.availableCents === 0, "Crédito é estornado no cancelamento");
+  const cashbackOff = await request("/management/cashback", { token: tokenA, method: "PUT", body: { enabled: false, percent: 5 } });
+  assert(cashbackOff.status === 200 && cashbackOff.data.enabled === false, "Loja pode desativar novos créditos");
   const invalidFiscalSale = await request("/sales", { token: tokenA, method: "POST", body: {
     paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
     idempotencyKey: "fiscal-without-recipient",
