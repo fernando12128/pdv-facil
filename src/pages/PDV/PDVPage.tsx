@@ -375,8 +375,8 @@ export default function PDVPage({ onNavigate }: Props) {
     if (nfpRequested === null) { setError("Confirme se o consumidor deseja informar CPF ou CNPJ."); return; }
     if (total >= 10000 && !nfpRequested) { setError("Em São Paulo, NFC-e de R$ 10.000 ou mais exige identificação do destinatário."); return; }
     if (documentConflict) { setError("Documento diferente do cliente cadastrado."); return; }
-    if (nfpRequested && ![11, 14].includes(recipientTaxId.length)) {
-      setError("Informe o CPF ou CNPJ do consumidor com 11 ou 14 dígitos."); return;
+    if (nfpRequested && recipientTaxId.length !== 11) {
+      setError("Informe CPF do consumidor com 11 dígitos."); return;
     }
     setError("");
     setCheckoutStage("PAYMENT");
@@ -665,17 +665,12 @@ export default function PDVPage({ onNavigate }: Props) {
                   <small>{selectedCustomer.document ? `Documento: ${selectedCustomer.document}` : "Cadastro sem CPF/CNPJ"}
                     {selectedCustomer.phone ? ` • Tel.: ${selectedCustomer.phone}` : ""}</small></span>
                 <button type="button" onClick={() => {
-                  setSelectedCustomerId(null); setCustomerName(""); setCustomerPickerOpen(false);
+                  setSelectedCustomerId(null); setCustomerName(""); setCustomerPickerOpen(false); setCustomerBalanceCents(null);
                 }}>Trocar</button>
               </div> : customerPickerOpen && customerName.trim().length >= 2 ? <div className="pdv-customer-options">
                 {matchingCustomers.map(customer => <button type="button" key={customer.id}
                   onClick={() => {
-                    setSelectedCustomerId(customer.id);
-                    setCustomerName(customer.name);
-                    setCustomerPickerOpen(false);
-                    if (fiscalDocumentType !== "NONE" && customer.document) {
-                      setRecipientTaxId(customer.document.replace(/\D/g, "").slice(0, 14));
-                    }
+                    selectCustomer(customer);
                   }}>
                   <strong>{customer.name}</strong>
                   <small>{customer.document ? `CPF/CNPJ: ${customer.document}` : "Sem documento"}
@@ -689,6 +684,39 @@ export default function PDVPage({ onNavigate }: Props) {
               </small>}
             </div>
 
+
+            {selectedCustomer && cashbackSettings.enabled && <>
+              <div className="pdv-loyalty-preview">
+                <strong>Cashback da loja: {cashbackSettings.percent.toLocaleString("pt-BR")}%</strong>
+                <span>Esta compra poderá gerar {brl(Math.round(Math.round(total * 100) * cashbackSettings.percent / 100) / 100)} em créditos.</span>
+                {customerBalanceCents !== null && <small>Créditos acumulados: {brl(customerBalanceCents / 100)} (resgate indisponível)</small>}
+              </div>
+            </>}
+            {!selectedCustomer && <>
+              <button type="button" className="pdv-add-customer-toggle"
+                onClick={() => { setNewCustomerOpen(open => !open); setCustomerPickerOpen(false); setError(""); }}>
+                {newCustomerOpen ? "Fechar cadastro" : "+ Cadastrar cliente agora"}
+              </button>
+              {newCustomerOpen && <div className="pdv-new-customer-form">
+                <label htmlFor="pdv-new-customer-name">Nome do cliente</label>
+                <input id="pdv-new-customer-name" value={newCustomer.name} maxLength={160}
+                  onChange={event => setNewCustomer(current => ({ ...current, name: event.target.value }))}
+                  placeholder="Nome completo" />
+                <label htmlFor="pdv-new-customer-phone">Telefone (opcional)</label>
+                <input id="pdv-new-customer-phone" inputMode="tel" value={newCustomer.phone} maxLength={25}
+                  onChange={event => setNewCustomer(current => ({ ...current, phone: event.target.value }))}
+                  placeholder="(11) 99999-9999" />
+                <label htmlFor="pdv-new-customer-document">CPF (opcional)</label>
+                <input id="pdv-new-customer-document" inputMode="numeric" value={newCustomer.document} maxLength={11}
+                  onChange={event => setNewCustomer(current => ({
+                    ...current, document: event.target.value.replace(/\D/g, "").slice(0, 11)
+                  }))} placeholder="Somente números" />
+                <button type="button" disabled={registeringCustomer || newCustomer.name.trim().length < 2}
+                  onClick={() => void registerCustomer()}>
+                  {registeringCustomer ? "Cadastrando..." : "Salvar e selecionar cliente"}
+                </button>
+              </div>}
+            </>}
             <div className="pdv-wizard-options">
               <button type="button" className="pdv-wizard-primary" onClick={() => {
                 setCheckoutStage("NFP"); setCustomerPickerOpen(false);
@@ -698,25 +726,25 @@ export default function PDVPage({ onNavigate }: Props) {
                 setCheckoutStage("NFP");
               }}>Não, venda avulsa</button>
             </div>
-            <p className="pdv-fidelity-note">Cashback ainda não está ativo. Nenhum crédito será concedido nesta versão.</p>
+            {!cashbackSettings.enabled && <p className="pdv-fidelity-note">O estabelecimento não ativou cashback. É possível configurar em Configurações → Cashback da loja.</p>}
           </> : <>
-            <h2>CPF ou CNPJ na Nota Fiscal Paulista?</h2>
-            <p>O comprador deseja informar CPF ou CNPJ no documento fiscal?</p>
+            <h2>CPF na Nota Fiscal Paulista?</h2>
+            <p>O comprador deseja informar seu CPF no cupom? Para documento em CNPJ, confira a opção de Nota fiscal após o pagamento.</p>
             <div className="pdv-wizard-options">
               <button type="button" className={nfpRequested === true ? "pdv-wizard-primary" : ""}
                 onClick={() => {
                   setNfpRequested(true);
-                  if (selectedCustomer?.document) setRecipientTaxId(selectedCustomer.document.replace(/\D/g, "").slice(0, 14));
+                  if (selectedCustomer?.document && selectedCustomer.document.replace(/\D/g, "").length === 11) setRecipientTaxId(selectedCustomer.document.replace(/\D/g, ""));
                 }}>Sim</button>
               <button type="button" className={nfpRequested === false ? "pdv-wizard-primary" : ""}
                 disabled={total >= 10000}
                 onClick={() => { setNfpRequested(false); setRecipientTaxId(""); }}>Não</button>
             </div>
             {nfpRequested === true && <>
-              <label htmlFor="pdv-nfp-document">CPF ou CNPJ do comprador</label>
+              <label htmlFor="pdv-nfp-document">CPF do comprador</label>
               <input id="pdv-nfp-document" className="customer-input" autoComplete="off" inputMode="numeric"
-                placeholder="Digite somente números" value={recipientTaxId} maxLength={14}
-                onChange={event => setRecipientTaxId(event.target.value.replace(/\D/g, "").slice(0, 14))} />
+                placeholder="Digite somente números" value={recipientTaxId} maxLength={11}
+                onChange={event => setRecipientTaxId(event.target.value.replace(/\D/g, "").slice(0, 11))} />
               {documentConflict && <p className="cart-validation-error">O documento é diferente do cadastrado. Confira o comprador.</p>}
             </>}
             {total >= 10000 && <p className="pdv-fidelity-note">Em São Paulo, a identificação é obrigatória em NFC-e de R$ 10.000 ou mais. Entrega em domicílio e venda a prazo também exigem dados específicos; esses fluxos fiscais ainda não estão prontos.</p>}
@@ -732,7 +760,7 @@ export default function PDVPage({ onNavigate }: Props) {
               setError("");
             }}>Voltar</button>
             {checkoutStage === "NFP" && <button type="button"
-              disabled={nfpRequested === null || (nfpRequested && (![11,14].includes(recipientTaxId.length) || documentConflict))}
+              disabled={nfpRequested === null || (nfpRequested && (recipientTaxId.length !== 11 || documentConflict))}
               onClick={startPaymentReview}>Continuar para pagamento</button>}
           </div>
         </section>
