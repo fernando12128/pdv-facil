@@ -441,6 +441,10 @@ try {
     linkedCustomerSale.data.sale.customerId === customerId &&
     linkedCustomerSale.data.sale.customerName === "Ana Compradora",
     "Venda utiliza ID e nome do cadastro do cliente, ignorando nome falso enviado");
+  const balanceAfterEarn = await request(`/management/customers/${customerId}/cashback`, { token: tokenA });
+  assert(balanceAfterEarn.status === 200 && balanceAfterEarn.data.availableCents === 100, "Venda de 20 reais gera um real com cashback de cinco por cento");
+  const balanceForeignTenant = await request(`/management/customers/${customerId}/cashback`, { token: tokenB });
+  assert(balanceForeignTenant.status === 404, "Saldo não pode ser consultado por outra empresa");
   const previousCustomerSale = await request("/sales", { token: tokenA, method: "POST", body: {
     paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
     idempotencyKey: "customer-linked-checkout", customerId,
