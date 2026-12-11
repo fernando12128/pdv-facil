@@ -154,6 +154,13 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
       });
     }
 
+    const cashbackUsedCents = req.body.cashbackUsedCents ?? 0;
+    if (!Number.isSafeInteger(cashbackUsedCents) || cashbackUsedCents < 0) {
+      throw new HttpError(400, "Valor de cashback inválido. Informe centavos inteiros.");
+    }
+    if (cashbackUsedCents > 0 && !customerId) {
+      throw new HttpError(400, "Selecione um cliente cadastrado para usar cashback.");
+    }
     const parsedDiscount = Number(discount || 0);
 
     if (Number.isNaN(parsedDiscount) || parsedDiscount < 0) {
@@ -223,6 +230,7 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
         recipientTaxId: recipientTaxId || null
       } : {}),
       discount: Math.round(parsedDiscount * 100),
+      ...(cashbackUsedCents > 0 ? { cashbackUsedCents } : {}),
       cashSessionId,
       items: normalizedItems,
     })).digest("hex");
@@ -321,13 +329,23 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
         );
       }
 
-      const total = roundMoney(subtotal - parsedDiscount);
+      const beforeCashbackCents = Math.round(roundMoney(subtotal - parsedDiscount) * 100);
+      if (cashbackUsedCents > 0 && cashbackUsedCents >= beforeCashbackCents) {
+        throw new HttpError(400, "O cashback precisa deixar pelo menos R$ 0,01 para pagamento.");
+      }
+      // Cashback funciona como desconto comercial nesta etapa, não como cartão nem dinheiro.
+      const total = (beforeCashbackCents - cashbackUsedCents) / 100;
+      if (total <= 0) throw new HttpError(400, "Valor final inválido.");
 
-      if (total <= 0) {
-        throw new HttpError(
-          400,
-          "Não é possível concluir uma venda com valor zerado."
-        );
+      const credits = cashbackUsedCents > 0 ? await tx.cashbackCredit.findMany({
+        where: { marketId: req.user!.marketId, customerId: customer!.id, status: "EARNED" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }]
+      }) : [];
+      if (cashbackUsedCents > 0) {
+        const available = credits.reduce((sum, c) => sum + c.amountCents - c.redeemedCents, 0);
+        if (available < cashbackUsedCents) {
+          throw new HttpError(409, "Saldo de cashback insuficiente ou alterado. Consulte o saldo novamente.");
+        }
       }
 
       const createdSale = await tx.productSale.create({
@@ -348,11 +366,37 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
             : "LEGACY_UNVERIFIED",
           idempotencyKey,
           idempotencyHash,
-          discount: parsedDiscount,
+          discount: roundMoney(parsedDiscount + cashbackUsedCents / 100),
+          cashbackUsedCents,
           subtotal,
           total,
         },
       });
+
+      if (cashbackUsedCents > 0) {
+        let toConsume = cashbackUsedCents;
+        for (const credit of credits) {
+          if (!toConsume) break;
+          const consume = Math.min(toConsume, credit.amountCents - credit.redeemedCents);
+          if (!consume) continue;
+          const updated = await tx.cashbackCredit.updateMany({
+            where: {
+              id: credit.id, marketId: req.user!.marketId, customerId: customer!.id,
+              status: "EARNED", redeemedCents: { lte: credit.amountCents - consume }
+            },
+            data: { redeemedCents: { increment: consume } }
+          });
+          if (updated.count !== 1) throw new HttpError(409, "Saldo foi alterado. Refaça a operação.");
+          await tx.cashbackUsage.create({
+            data: {
+              marketId: req.user!.marketId, customerId: customer!.id, saleId: createdSale.id,
+              creditId: credit.id, amountCents: consume
+            }
+          });
+          toConsume -= consume;
+        }
+        if (toConsume !== 0) throw new HttpError(409, "Saldo de cashback insuficiente.");
+      }
 
       // Fidelidade da loja: crédito uma única vez, no mesmo commit da venda.
       // Valores em centavos evitam arredondamentos acumulados.
@@ -552,6 +596,20 @@ salesRoutes.patch("/:id/cancel", async (req: AuthenticatedRequest, res) => {
         await tx.fiscalDocument.update({
           where: { id: fiscalDoc.id },
           data: { status: "CANCELLED_UNSENT", lastError: null }
+        });
+      }
+
+      // Devolução de créditos consumidos, na mesma transação do cancelamento.
+      const activeUsages = await tx.cashbackUsage.findMany({
+        where: { marketId: req.user!.marketId, saleId: current.id, status: "APPLIED" }
+      });
+      for (const usage of activeUsages) {
+        await tx.cashbackCredit.update({
+          where: { id: usage.creditId },
+          data: { redeemedCents: { decrement: usage.amountCents } }
+        });
+        await tx.cashbackUsage.update({
+          where: { id: usage.id }, data: { status: "REVERSED" }
         });
       }
 
