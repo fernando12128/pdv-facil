@@ -497,15 +497,60 @@ export default function PDVPage({ onNavigate }: Props) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!["F8", "F9"].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
-      if (!session || checkoutStage !== "SCANNING" || receipt || movement || closingOpen || paymentReviewOpen) return;
-      event.preventDefault();
-      if (event.key === "F8") continueCheckout();
-      if (event.key === "F9") scannerRef.current?.focus();
+      if (!session || receipt || movement || closingOpen || saving ||
+          event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+      const key = event.key;
+      const modalOpen = checkoutStage !== "SCANNING";
+      if (checkoutStage === "SCANNING") {
+        if (key === "F8") { event.preventDefault(); continueCheckout(); }
+        if (key === "F9") { event.preventDefault(); scannerRef.current?.focus(); }
+        return;
+      }
+      if (key === "Escape") {
+        event.preventDefault();
+        setError("");
+        if (paymentReviewOpen) { setPaymentReviewOpen(false); setCheckoutStage("NFP"); }
+        else if (checkoutStage === "NFP") { setCheckoutStage("CUSTOMER"); setNfpRequested(null); }
+        else { setCheckoutStage("SCANNING"); }
+      }
+      if (!modalOpen) return;
+      if (checkoutStage === "CUSTOMER") {
+        if (key === "F2") {
+          event.preventDefault();
+          if (selectedCustomerId) { setCheckoutStage("NFP"); setCustomerPickerOpen(false); }
+          else document.getElementById("pdv-customer-search")?.focus();
+        }
+        if (key === "F3") {
+          event.preventDefault();
+          setSelectedCustomerId(null); setCustomerName(""); setCustomerBalanceCents(null);
+          setCashbackUsedCents(0); setCustomerPickerOpen(false);
+          setCheckoutStage("NFP");
+        }
+      } else if (checkoutStage === "NFP") {
+        if (key === "F2") {
+          event.preventDefault(); setNfpRequested(true);
+          const doc = selectedCustomer?.document?.replace(/\\D/g, "") || "";
+          if (doc.length === 11) setRecipientTaxId(doc);
+          document.getElementById("pdv-nfp-document")?.focus();
+        }
+        if (key === "F3" && total < 10000) {
+          event.preventDefault(); setNfpRequested(false); setRecipientTaxId("");
+        }
+        if (key === "F4") { event.preventDefault(); startPaymentReview(); }
+      } else if (checkoutStage === "PAYMENT" && paymentReviewOpen && key === "F10") {
+        event.preventDefault();
+        // O operador confirma manualmente que houve aprovação no terminal físico.
+        // Esta tecla NÃO representa uma autorização automática de adquirente/TEF.
+        void finishSale();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [checkoutStage, session, receipt, movement, closingOpen, paymentReviewOpen, cart, discount]);
+  }, [session, receipt, movement, closingOpen, saving, checkoutStage, paymentReviewOpen,
+      cart, discount, selectedCustomerId, selectedCustomer, nfpRequested, recipientTaxId,
+      cashbackUsedCents, customerBalanceCents, total, documentConflict,
+      paymentMethod, selectedTerminalId]);
+
 
   if (loading) return <main className="cash-closed-screen"><span>Carregando...</span></main>;
 
