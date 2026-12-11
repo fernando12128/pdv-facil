@@ -499,10 +499,32 @@ export default function PDVPage({ onNavigate }: Props) {
     if (session && checkoutStage === "SCANNING" && !receipt) scannerRef.current?.focus();
   }, [session, checkoutStage, receipt]);
 
+  function closeReceipt() {
+    if (fiscalChoiceSaving) return;
+    setReceipt(null);
+    setCustomerName("");
+    setSelectedCustomerId(null);
+    setRecipientTaxId("");
+    setFiscalDocumentType("NONE");
+    setDocumentEditOpen(false);
+    setNfpRequested(null);
+    setCashbackUsedCents(0);
+    setCashbackInput("0,00");
+    setCustomerBalanceCents(null);
+    setError("");
+    scannerRef.current?.focus();
+  }
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!session || receipt || movement || closingOpen || saving ||
+      if (!session || movement || closingOpen || saving ||
           event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+      if (receipt) {
+        if (fiscalChoiceSaving) return;
+        if (event.key === "F8") { event.preventDefault(); closeReceipt(); }
+        if (event.key === "F7") { event.preventDefault(); window.print(); }
+        return;
+      }
       const key = event.key;
       const modalOpen = checkoutStage !== "SCANNING";
       if (checkoutStage === "SCANNING") {
@@ -550,7 +572,7 @@ export default function PDVPage({ onNavigate }: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [session, receipt, movement, closingOpen, saving, checkoutStage, paymentReviewOpen,
+  }, [session, receipt, movement, closingOpen, saving, fiscalChoiceSaving, checkoutStage, paymentReviewOpen,
       cart, discount, selectedCustomerId, selectedCustomer, nfpRequested, recipientTaxId,
       cashbackUsedCents, customerBalanceCents, total, documentConflict,
       paymentMethod, selectedTerminalId]);
@@ -1021,7 +1043,7 @@ export default function PDVPage({ onNavigate }: Props) {
           </div>
           {error && <p className="pdv-error" role="alert">{error}</p>}
           <div className="movement-actions">
-            <button type="button" onClick={() => { setReceipt(null); setCustomerName(""); setSelectedCustomerId(null); setRecipientTaxId(""); setFiscalDocumentType("NONE"); setError(""); }}>F8 · Nova venda</button>
+            <button type="button" onClick={closeReceipt}>F8 · Nova venda</button>
             <button type="button" onClick={() => window.print()}><Printer /> F7 · Imprimir comprovante</button>
           </div>
         </section>
