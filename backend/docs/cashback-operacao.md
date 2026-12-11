@@ -10,20 +10,32 @@
 - O operador pode visualizar saldo de cashback do cliente no passo de identificação e o valor estimado a ganhar.
 - O registro de saldo é histórico de fidelidade e **não equivale a pagamento ou a créditos governamentais da Nota Fiscal Paulista**.
 
+## Resgate de créditos (11/12/2026)
+- Na etapa **Cliente da loja?**, depois de selecionar um cadastro com saldo, o operador encontra o total disponível, o botão **Usar máximo** e um campo para resgate parcial.
+- O resgate reduz o total cobrado, como **desconto comercial**. O operador paga apenas o restante, com a forma de pagamento normal.
+- A venda registra `cashbackUsedCents`; os lançamentos `CashbackUsage` vinculam a venda ao crédito consumido, em FIFO por data, preservando trilha de auditoria.
+- O servidor valida o saldo e consome créditos **na mesma transação** de venda/estoque, protegendo contra duplo resgate ou uso acima do saldo.
+- É exigido pagamento restante de pelo menos R$ 0,01; resgate de 100% ficará para quando suportarmos vendas totalmente pagas com crédito e todos os cenários financeiros.
+- Reenvio com chave de idempotência não cria novos resgates.
+- Cancelar uma venda que consumiu créditos devolve o saldo utilizado e estorna o cashback gerado por aquela venda.
+- Para evitar saldo negativo retroativo, cancelar uma venda que GEROU crédito já utilizado é bloqueado. Primeiro se deve cancelar a venda que o consumiu.
+- A opção de desativar novas concessões não apaga os saldos já adquiridos.
+- O fiscal ainda está apenas em preparação. Antes de emissão real, validar o tratamento tributário dos descontos gerados por cashback com a contabilidade.
+
 ## Ainda não implementado
-- **Resgate/uso dos créditos em pagamentos.** Nunca permitir descontar cashback da venda até modelar pagamentos mistos, estornos, despesas e reconciliação com segurança.
-- Validade, expiração e limites de cashback.
-- Política de adesão/comunicação ao cliente e termos de uso.
-- Histórico visual detalhado e relatórios contábeis de provisão/obrigação da loja.
-- Bloqueio automatizado de contas suspeitas e antifraude.
+- Pagamento integral com cashback (sem pagamento externo).
+- Validade e expiração dos créditos, aprovação de gerente, limites de resgate por campanha, antifraude e termos.
+- Relatórios de passivo e conciliação de créditos para demonstrações financeiras.
 
 ## Homologação
 1. Deixar cashback desativado; vender para cliente cadastrado; verificar ausência de crédito.
 2. Ativar 5%; vender R$ 100,00 (sem desconto) para cliente cadastrado; verificar R$ 5,00 de crédito.
 3. Repetir mesma chamada com a mesma chave de idempotência; o saldo não pode dobrar.
-4. Vender sem cliente e confirmar ausência de cashback.
-5. Cancelar a venda do item 2; conferir que os R$ 5,00 foram revertidos.
-6. Alterar percentual e confirmar que créditos antigos não mudam.
-7. Conferir que um mercado não enxerga o saldo de outro.
+4. Nova venda de R$ 20,00 com R$ 0,60 de cashback utilizado: cobrar R$ 19,40, registrar o resgate e gerar cashback apenas sobre o valor pago.
+5. Cancelar essa segunda venda e verificar devolução do resgate e estorno do novo benefício.
+6. Vender sem cliente e confirmar ausência de cashback.
+7. Cancelar a venda do item 2; conferir que os R$ 5,00 foram revertidos.
+8. Alterar percentual e confirmar que créditos antigos não mudam.
+9. Conferir que um mercado não enxerga o saldo de outro.
 
-**Implementação atual não possui resgate**; exibir sempre que o saldo é informativo e indisponível para pagamento.
+**Resgate disponível apenas como desconto parcial**; o operador deve confirmar separadamente o recebimento do valor restante. Não há autorização TEF automática.
