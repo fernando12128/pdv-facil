@@ -84,6 +84,7 @@ model Market {
   fiscalSettings FiscalSettings?
   fiscalDocuments FiscalDocument[]
   cashbackCredits CashbackCredit[]
+  cashbackUsages CashbackUsage[]
 }
 
 enum UserRole {
@@ -170,6 +171,8 @@ model ProductSale {
   bankSettlement BankTransactionSale?
   fiscalDocument FiscalDocument?
   cashbackCredit CashbackCredit?
+  cashbackUsages CashbackUsage[]
+  cashbackUsedCents Int @default(0)
   items       SaleItem[]
 
   @@index([marketId])
@@ -320,6 +323,7 @@ model Customer {
   market Market @relation(fields: [marketId], references: [id])
   sales ProductSale[]
   cashbackCredits CashbackCredit[]
+  cashbackUsages CashbackUsage[]
 
   @@index([marketId])
 }
@@ -632,6 +636,8 @@ model CashbackCredit {
   customerId String
   saleId String @unique
   amountCents Int
+  redeemedCents Int @default(0)
+  usages CashbackUsage[]
   rateBps Int
   status String @default("EARNED")
   createdAt DateTime @default(now())
@@ -641,5 +647,26 @@ model CashbackCredit {
   customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
   sale ProductSale @relation(fields: [saleId], references: [id], onDelete: Cascade)
 
+  @@index([marketId, customerId, status])
+}
+
+/** Consumo de crédito em nova venda; reversível sem apagar a trilha contábil. */
+model CashbackUsage {
+  id String @id @default(uuid())
+  marketId String
+  customerId String
+  saleId String
+  creditId String
+  amountCents Int
+  status String @default("APPLIED")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  market Market @relation(fields: [marketId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  sale ProductSale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  credit CashbackCredit @relation(fields: [creditId], references: [id], onDelete: Cascade)
+
+  @@unique([saleId, creditId])
   @@index([marketId, customerId, status])
 }
