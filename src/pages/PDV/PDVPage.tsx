@@ -73,7 +73,7 @@ export default function PDVPage({ onNavigate }: Props) {
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
   const [newCustomer, setNewCustomer] = useState({ name: "", phone: "", document: "" });
   const [registeringCustomer, setRegisteringCustomer] = useState(false);
-  const [cashbackSettings, setCashbackSettings] = useState({ enabled: false, percent: 0 });
+  const [cashbackSettings, setCashbackSettings] = useState({ enabled: false, percent: 0, maxRedemptionPercent: 100 });
   const [customerBalanceCents, setCustomerBalanceCents] = useState<number | null>(null);
   const [cashbackUsedCents, setCashbackUsedCents] = useState(0);
   const [cashbackInput, setCashbackInput] = useState("0,00");
@@ -175,7 +175,8 @@ export default function PDVPage({ onNavigate }: Props) {
   const subtotal = cart.reduce((sum, item) => sum + item.product.salePrice * item.quantity, 0);
   const validDiscount = Math.max(0, Number(discount) || 0);
   const total = Math.max(0, subtotal - validDiscount);
-  const maxCashbackCents = Math.min(Math.max(0, Math.round(total * 100) - 1), customerBalanceCents || 0);
+  const cappedBalanceCents = Math.floor(Math.max(0, customerBalanceCents || 0) * cashbackSettings.maxRedemptionPercent / 100);
+  const maxCashbackCents = Math.min(Math.max(0, Math.round(total * 100) - 1), cappedBalanceCents);
   const payableTotal = Math.max(0, total - cashbackUsedCents / 100);
   const discountExceedsSubtotal = validDiscount > subtotal;
   const registeredDocument = selectedCustomer?.document?.replace(/\D/g, "") || "";
@@ -829,6 +830,7 @@ export default function PDVPage({ onNavigate }: Props) {
 
             {selectedCustomer && <div className="pdv-loyalty-preview">
               <strong>Cashback disponível: {customerBalanceCents === null ? "Consultando..." : customerBalanceCents < 0 ? "Indisponível" : brl(customerBalanceCents / 100)}</strong>
+              <small>Limite nesta compra: {cashbackSettings.maxRedemptionPercent.toLocaleString("pt-BR")}% do saldo ({brl(Math.max(0, maxCashbackCents) / 100)})</small>
               <div className="pdv-loyalty-controls">
                 <button type="button" disabled={!maxCashbackCents}
                   onClick={() => { setCashbackUsedCents(maxCashbackCents); setCashbackInput((maxCashbackCents / 100).toFixed(2).replace(".", ",")); }}>
