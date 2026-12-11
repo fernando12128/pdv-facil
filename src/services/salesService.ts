@@ -25,6 +25,7 @@ export type Sale = {
   terminalProviderName?: string | null;
   paymentConfirmationMode?: string;
   discount: number;
+  cashbackUsedCents?: number;
   subtotal: number;
   total: number;
   status: "COMPLETED" | "CANCELLED";
@@ -43,6 +44,7 @@ export type CreateSaleData = {
   paymentMethod: string;
   terminalRuleId?: string;
   manualPaymentConfirmed?: boolean;
+  cashbackUsedCents?: number;
   discount: number;
   items: {
     productId: string;
