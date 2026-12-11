@@ -234,8 +234,19 @@ export default function PDVPage({ onNavigate }: Props) {
     const exactMatches = products.filter(product =>
       product.sku?.trim() === raw || product.barcode?.trim() === raw
     );
-    // Digitar nome + Enter não deve lançar erro: selecione o resultado na lista.
-    if (!quantityCode && exactMatches.length === 0 && !/^\d+$/.test(raw)) return;
+    // Nome só é adicionado automaticamente quando identifica UM único produto.
+    // Quando há mais candidatos, clicar no item é mais seguro para evitar venda errada.
+    if (!quantityCode && exactMatches.length === 0 && !/^\d+$/.test(raw)) {
+      if (filtered.length === 1 && add(filtered[0])) {
+        setSearch("");
+        scannerRef.current?.focus();
+      } else if (filtered.length > 1) {
+        setError("Mais de um produto encontrado. Selecione o item correto abaixo.");
+      } else {
+        setError("Nenhum produto encontrado com esse nome. Verifique o cadastro.");
+      }
+      return;
+    }
     if (addScannedCode(raw)) {
       setSearch("");
       scannerRef.current?.focus();
