@@ -207,7 +207,7 @@ export default function PDVPage({ onNavigate }: Props) {
   // no ÚNICO campo de busca e não cria produtos para códigos inexistentes.
   function addScannedCode(input: string): boolean {
     const raw = input.trim();
-    const match = raw.match(/^(\\d{1,3})\\*([^*]+)$/);
+    const match = raw.match(/^(\d{1,3})\*([^*]+)$/);
     const amount = match ? Number(match[1]) : 1;
     const code = (match ? match[2] : raw).trim();
     if (!code || code.includes("*") || !Number.isSafeInteger(amount) || amount < 1 || amount > 999) {
@@ -230,12 +230,12 @@ export default function PDVPage({ onNavigate }: Props) {
     event.preventDefault();
     if (checkoutStage !== "SCANNING" || !search.trim()) return;
     const raw = search.trim();
-    const quantityCode = /^\\d{1,3}\\*[^*]+$/.test(raw);
+    const quantityCode = /^\d{1,3}\*[^*]+$/.test(raw);
     const exactMatches = products.filter(product =>
       product.sku?.trim() === raw || product.barcode?.trim() === raw
     );
     // Digitar nome + Enter não deve lançar erro: selecione o resultado na lista.
-    if (!quantityCode && exactMatches.length === 0 && !/^\\d+$/.test(raw)) return;
+    if (!quantityCode && exactMatches.length === 0 && !/^\d+$/.test(raw)) return;
     if (addScannedCode(raw)) {
       setSearch("");
       scannerRef.current?.focus();
