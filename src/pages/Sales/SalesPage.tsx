@@ -110,7 +110,13 @@ export default function SalesPage({ onLogout, onNavigate }: Props) {
               <div className="order-detail-section">
                 {selected.items.map((item) => <div className="detail-line" key={item.id}><span>{item.quantity}× {item.productName}<small style={{ display: "block", color: "var(--muted-foreground)" }}>{brl(item.unitPrice)}</small></span><strong>{brl(item.total)}</strong></div>)}
               </div>
-              {selected.discount > 0 && <div className="detail-line"><span>Desconto</span><span>- {brl(selected.discount)}</span></div>}
+              {selected.discount - (selected.cashbackUsedCents || 0) / 100 > 0 &&
+                <div className="detail-line"><span>Desconto</span>
+                  <span>- {brl(Math.max(0, selected.discount - (selected.cashbackUsedCents || 0) / 100))}</span>
+                </div>}
+              {(selected.cashbackUsedCents || 0) > 0 && <div className="detail-line">
+                <span>Cashback utilizado</span><span>- {brl((selected.cashbackUsedCents || 0) / 100)}</span>
+              </div>}
               <div className="detail-line"><strong>Total</strong><strong>{brl(selected.total)}</strong></div>
               <div className="info-box" style={{ marginTop: 12, display: "grid", gap: 7 }}>
                 <strong>Documento fiscal da venda</strong>
