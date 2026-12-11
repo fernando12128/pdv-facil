@@ -720,11 +720,11 @@ export default function PDVPage({ onNavigate }: Props) {
           <div className="pdv-payment-step-index">{checkoutStage === "CUSTOMER" ? "ETAPA 1 DE 3 · CLIENTE" : "ETAPA 2 DE 3 · NOTA FISCAL PAULISTA"}</div>
           {checkoutStage === "CUSTOMER" ? <>
             <h2>Cliente da loja?</h2>
-            <p>Associe a venda a um cliente cadastrado, caso ele participe do programa de fidelidade.</p>
+            <p className="pdv-flow-hint">F2 · Cliente cadastrado &nbsp; F3 · Sem cadastro</p>
             <div className="pdv-customer-box">
-              <label htmlFor="pdv-customer-search">Cliente da venda (opcional)</label>
+              <label htmlFor="pdv-customer-search">Buscar cliente</label>
               <input id="pdv-customer-search" className="customer-input" autoComplete="off"
-                placeholder="Pesquisar por nome, telefone ou CPF/CNPJ" value={customerName}
+                placeholder="Nome, telefone ou CPF" value={customerName}
                 onFocus={() => setCustomerPickerOpen(true)}
                 onChange={e => {
                   setCustomerName(e.target.value); setSelectedCustomerId(null);
@@ -750,7 +750,7 @@ export default function PDVPage({ onNavigate }: Props) {
                 <button type="button" className="pdv-customer-close" onClick={() => setCustomerPickerOpen(false)}>Fechar busca</button>
               </div> : null}
               {!selectedCustomer && customerName.trim().length > 0 && <small className="pdv-customer-tip">
-                Nome digitado livremente: não está vinculado à tabela de Clientes. Selecione um resultado para associar.
+                Selecione um cliente da lista.
               </small>}
             </div>
 
@@ -805,25 +805,25 @@ export default function PDVPage({ onNavigate }: Props) {
             <div className="pdv-wizard-options">
               <button type="button" className="pdv-wizard-primary" onClick={() => {
                 setCheckoutStage("NFP"); setCustomerPickerOpen(false);
-              }} disabled={!selectedCustomerId}>Sim, cliente selecionado</button>
+              }} disabled={!selectedCustomerId}>F2 · Confirmar cliente</button>
               <button type="button" onClick={() => {
                 setSelectedCustomerId(null); setCustomerName(""); setCustomerPickerOpen(false); setCashbackUsedCents(0);
                 setCheckoutStage("NFP");
-              }}>Não, venda avulsa</button>
+              }}>F3 · Sem cadastro</button>
             </div>
-            {!cashbackSettings.enabled && <p className="pdv-fidelity-note">O estabelecimento não ativou cashback. É possível configurar em Configurações → Cashback da loja.</p>}
+
           </> : <>
             <h2>CPF na Nota Fiscal Paulista?</h2>
-            <p>O comprador deseja informar seu CPF no cupom? Para documento em CNPJ, confira a opção de Nota fiscal após o pagamento.</p>
+            <p className="pdv-flow-hint">F2 · Informar CPF &nbsp; F3 · Não informar</p>
             <div className="pdv-wizard-options">
               <button type="button" className={nfpRequested === true ? "pdv-wizard-primary" : ""}
                 onClick={() => {
                   setNfpRequested(true);
                   if (selectedCustomer?.document && selectedCustomer.document.replace(/\D/g, "").length === 11) setRecipientTaxId(selectedCustomer.document.replace(/\D/g, ""));
-                }}>Sim</button>
+                }}>F2 · Sim</button>
               <button type="button" className={nfpRequested === false ? "pdv-wizard-primary" : ""}
                 disabled={total >= 10000}
-                onClick={() => { setNfpRequested(false); setRecipientTaxId(""); }}>Não</button>
+                onClick={() => { setNfpRequested(false); setRecipientTaxId(""); }}>F3 · Não</button>
             </div>
             {nfpRequested === true && <>
               <label htmlFor="pdv-nfp-document">CPF do comprador</label>
@@ -833,9 +833,7 @@ export default function PDVPage({ onNavigate }: Props) {
               {documentConflict && <p className="cart-validation-error">O documento é diferente do cadastrado. Confira o comprador.</p>}
             </>}
             {total >= 10000 && <p className="pdv-fidelity-note">Em São Paulo, a identificação é obrigatória em NFC-e de R$ 10.000 ou mais. Entrega em domicílio e venda a prazo também exigem dados específicos; esses fluxos fiscais ainda não estão prontos.</p>}
-            {nfpRequested === false && <p className="pdv-fidelity-note">
-              O cupom será preparado como consumidor não identificado, quando permitido. Não usaremos o CNPJ da loja como destinatário.
-            </p>}
+
           </>}
           {error && <p className="pdv-error" role="alert">{error}</p>}
           <div className="movement-actions">
@@ -843,17 +841,17 @@ export default function PDVPage({ onNavigate }: Props) {
               if (checkoutStage === "NFP") { setCheckoutStage("CUSTOMER"); setNfpRequested(null); }
               else { setCheckoutStage("SCANNING"); scannerRef.current?.focus(); }
               setError("");
-            }}>Voltar</button>
+            }}>Esc · Voltar</button>
             {checkoutStage === "NFP" && <button type="button"
               disabled={nfpRequested === null || (nfpRequested && (recipientTaxId.length !== 11 || documentConflict))}
-              onClick={startPaymentReview}>Continuar para pagamento</button>}
+              onClick={startPaymentReview}>F4 · Pagamento</button>}
           </div>
         </section>
       </div>}
 
       {paymentReviewOpen && !receipt && <div className="movement-backdrop" role="presentation">
         <section className="movement-modal pdv-payment-step" role="dialog" aria-modal="true" aria-label="Confirmar pagamento">
-          <div className="pdv-payment-step-index">ETAPA 3 DE 3 · PAGAMENTO</div>
+          <div className="pdv-payment-step-index">3 / 3 · PAGAMENTO</div>
           <h2>{electronicPayment ? "Verificar pagamento" : "Receber em dinheiro"}</h2>
           <strong className="pdv-payment-amount">{brl(payableTotal)}</strong>
           {cashbackUsedCents > 0 && <small className="pdv-payment-cashback">Cashback utilizado: {brl(cashbackUsedCents / 100)}</small>
@@ -872,17 +870,14 @@ export default function PDVPage({ onNavigate }: Props) {
                 {rule.providerName} · {(rule.feeBps / 100).toLocaleString("pt-BR")}% {rule.isDefault ? "(padrão)" : ""}
               </option>)}
             </select> : <p className="pdv-payment-notice">Nenhuma maquininha cadastrada para esta modalidade.</p>}
-            <div className="pdv-payment-notice" role="status">
-              <strong>Integração TEF/POS ainda não conectada.</strong>
-              <p>O valor NÃO foi enviado à maquininha. Realize a cobrança no equipamento e confira a aprovação no próprio terminal antes de continuar. O PDV ainda não recebe autorização automática.</p>
-            </div>
+            <div className="pdv-payment-notice" role="status">Cobrança manual: confira a aprovação na maquininha antes de confirmar. Sem TEF conectado.</div>
           </>}
-          {!electronicPayment && <p className="pdv-payment-notice">Confira o valor recebido antes de confirmar a venda.</p>}
+          {!electronicPayment && <p className="pdv-payment-notice">Confirme o dinheiro recebido.</p>}
           {error && <p className="pdv-error" role="alert">{error}</p>}
           <div className="movement-actions">
-            <button type="button" disabled={saving} onClick={() => { setPaymentReviewOpen(false); setCheckoutStage("NFP"); setError(""); }}>Voltar</button>
+            <button type="button" disabled={saving} onClick={() => { setPaymentReviewOpen(false); setCheckoutStage("NFP"); setError(""); }}>Esc · Voltar</button>
             <button type="button" disabled={saving} onClick={() => void finishSale()}>
-              {saving ? "Registrando..." : electronicPayment ? "Conferi a aprovação na maquininha" : "Recebi o dinheiro"}
+              {saving ? "Registrando..." : electronicPayment ? "F10 · Pagamento confirmado" : "F10 · Dinheiro recebido"}
             </button>
           </div>
         </section>
