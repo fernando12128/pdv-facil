@@ -75,6 +75,7 @@ export default function PDVPage({ onNavigate }: Props) {
   const [registeringCustomer, setRegisteringCustomer] = useState(false);
   const [cashbackSettings, setCashbackSettings] = useState({ enabled: false, percent: 0 });
   const [customerBalanceCents, setCustomerBalanceCents] = useState<number | null>(null);
+  const [cashbackUsedCents, setCashbackUsedCents] = useState(0);
   const [fiscalDocumentType, setFiscalDocumentType] = useState<"NONE" | "NFCE" | "NFE">("NONE");
   const [recipientTaxId, setRecipientTaxId] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("Dinheiro");
@@ -173,6 +174,8 @@ export default function PDVPage({ onNavigate }: Props) {
   const subtotal = cart.reduce((sum, item) => sum + item.product.salePrice * item.quantity, 0);
   const validDiscount = Math.max(0, Number(discount) || 0);
   const total = Math.max(0, subtotal - validDiscount);
+  const maxCashbackCents = Math.min(Math.max(0, Math.round(total * 100) - 1), customerBalanceCents || 0);
+  const payableTotal = Math.max(0, total - cashbackUsedCents / 100);
   const discountExceedsSubtotal = validDiscount > subtotal;
   const registeredDocument = selectedCustomer?.document?.replace(/\D/g, "") || "";
   const documentConflict = Boolean(selectedCustomer && registeredDocument && recipientTaxId &&
@@ -259,6 +262,7 @@ export default function PDVPage({ onNavigate }: Props) {
     setCustomerPickerOpen(false);
     setNewCustomerOpen(false);
     setCustomerBalanceCents(null);
+    setCashbackUsedCents(0);
     void managementService.cashback.customerBalance(customer.id)
       .then(result => setCustomerBalanceCents(result.availableCents))
       .catch(() => setCustomerBalanceCents(null));
@@ -330,6 +334,7 @@ export default function PDVPage({ onNavigate }: Props) {
     setCustomerPickerOpen(false);
     setNewCustomerOpen(false);
     setCustomerBalanceCents(null);
+    setCashbackUsedCents(0);
     setFiscalDocumentType("NONE");
     setDocumentEditOpen(false);
     setRecipientTaxId("");
@@ -388,7 +393,10 @@ export default function PDVPage({ onNavigate }: Props) {
   }
 
   function startPaymentReview() {
-    if (!cart.length || discountExceedsSubtotal || total <= 0) return;
+    if (!cart.length || discountExceedsSubtotal || payableTotal <= 0) return;
+    if (cashbackUsedCents > maxCashbackCents || !Number.isSafeInteger(cashbackUsedCents)) {
+      setError("Saldo de cashback indisponível ou alterado. Revise o valor."); return;
+    }
     if (nfpRequested === null) { setError("Confirme se o consumidor deseja informar CPF ou CNPJ."); return; }
     if (total >= 10000 && !nfpRequested) { setError("Em São Paulo, NFC-e de R$ 10.000 ou mais exige identificação do destinatário."); return; }
     if (documentConflict) { setError("Documento diferente do cliente cadastrado."); return; }
@@ -429,8 +437,8 @@ export default function PDVPage({ onNavigate }: Props) {
       setError("O desconto não pode ser maior que o subtotal da venda.");
       return;
     }
-    if (total <= 0) {
-      setError("Não é possível concluir uma venda com valor zerado.");
+    if (payableTotal <= 0) {
+      setError("O cashback deve deixar pelo menos R$ 0,01 para pagamento.");
       return;
     }
     try {
@@ -442,6 +450,7 @@ export default function PDVPage({ onNavigate }: Props) {
         paymentMethod,
         ...(chosenTerminal && electronicPayment ? { terminalRuleId: chosenTerminal.id } : {}),
         manualPaymentConfirmed: true,
+        cashbackUsedCents,
         discount: validDiscount,
         items: cart.map((item) => ({ productId: item.product.id, quantity: item.quantity })),
       };
@@ -472,6 +481,7 @@ export default function PDVPage({ onNavigate }: Props) {
       setCart([]);
         setCheckoutStage("SCANNING");
       setDiscount("");
+      setCashbackUsedCents(0);
       pendingSaleRef.current = null;
       await loadProducts();
     } catch (value) {
@@ -725,7 +735,7 @@ export default function PDVPage({ onNavigate }: Props) {
                   <small>{selectedCustomer.document ? `Documento: ${selectedCustomer.document}` : "Cadastro sem CPF/CNPJ"}
                     {selectedCustomer.phone ? ` • Tel.: ${selectedCustomer.phone}` : ""}</small></span>
                 <button type="button" onClick={() => {
-                  setSelectedCustomerId(null); setCustomerName(""); setCustomerPickerOpen(false); setCustomerBalanceCents(null);
+                  setSelectedCustomerId(null); setCustomerName(""); setCustomerPickerOpen(false); setCustomerBalanceCents(null); setCashbackUsedCents(0);
                 }}>Trocar</button>
               </div> : customerPickerOpen && customerName.trim().length >= 2 ? <div className="pdv-customer-options">
                 {matchingCustomers.map(customer => <button type="button" key={customer.id}
@@ -745,13 +755,28 @@ export default function PDVPage({ onNavigate }: Props) {
             </div>
 
 
-            {selectedCustomer && cashbackSettings.enabled && <>
-              <div className="pdv-loyalty-preview">
-                <strong>Cashback da loja: {cashbackSettings.percent.toLocaleString("pt-BR")}%</strong>
-                <span>Esta compra poderá gerar {brl(Math.round(Math.round(total * 100) * cashbackSettings.percent / 100) / 100)} em créditos.</span>
-                {customerBalanceCents !== null && <small>Créditos acumulados: {brl(customerBalanceCents / 100)} (resgate indisponível)</small>}
+            {selectedCustomer && <div className="pdv-loyalty-preview">
+              <strong>Cashback disponível: {customerBalanceCents === null ? "Consultando..." : brl(customerBalanceCents / 100)}</strong>
+              <div className="pdv-loyalty-controls">
+                <button type="button" disabled={!maxCashbackCents}
+                  onClick={() => setCashbackUsedCents(maxCashbackCents)}>
+                  Usar máximo
+                </button>
+                <label htmlFor="pdv-cashback-use">Usar (R$)
+                  <input id="pdv-cashback-use" type="number" min="0" step="0.01"
+                    max={(maxCashbackCents / 100).toFixed(2)}
+                    value={(cashbackUsedCents / 100).toFixed(2)}
+                    onChange={event => {
+                      const cents = Math.round(Number(event.target.value || "0") * 100);
+                      setCashbackUsedCents(Number.isFinite(cents) ? Math.max(0, Math.min(maxCashbackCents, cents)) : 0);
+                    }} />
+                </label>
+                {cashbackUsedCents > 0 && <button type="button" onClick={() => setCashbackUsedCents(0)}>Não usar</button>}
               </div>
-            </>}
+              {cashbackUsedCents > 0 && <strong>Restante a pagar: {brl(payableTotal)}</strong>}
+              {cashbackSettings.enabled && cashbackSettings.percent > 0 &&
+                <small>Ganha {cashbackSettings.percent.toLocaleString("pt-BR")}% sobre o valor pago.</small>}
+            </div>}
             {!selectedCustomer && <>
               <button type="button" className="pdv-add-customer-toggle"
                 onClick={() => { setNewCustomerOpen(open => !open); setCustomerPickerOpen(false); setError(""); }}>
@@ -782,7 +807,7 @@ export default function PDVPage({ onNavigate }: Props) {
                 setCheckoutStage("NFP"); setCustomerPickerOpen(false);
               }} disabled={!selectedCustomerId}>Sim, cliente selecionado</button>
               <button type="button" onClick={() => {
-                setSelectedCustomerId(null); setCustomerName(""); setCustomerPickerOpen(false);
+                setSelectedCustomerId(null); setCustomerName(""); setCustomerPickerOpen(false); setCashbackUsedCents(0);
                 setCheckoutStage("NFP");
               }}>Não, venda avulsa</button>
             </div>
@@ -830,7 +855,8 @@ export default function PDVPage({ onNavigate }: Props) {
         <section className="movement-modal pdv-payment-step" role="dialog" aria-modal="true" aria-label="Confirmar pagamento">
           <div className="pdv-payment-step-index">ETAPA 3 DE 3 · PAGAMENTO</div>
           <h2>{electronicPayment ? "Verificar pagamento" : "Receber em dinheiro"}</h2>
-          <strong className="pdv-payment-amount">{brl(total)}</strong>
+          <strong className="pdv-payment-amount">{brl(payableTotal)}</strong>
+          {cashbackUsedCents > 0 && <small className="pdv-payment-cashback">Cashback utilizado: {brl(cashbackUsedCents / 100)}</small>
           <label htmlFor="pdv-payment-method">Forma de pagamento</label>
           <select id="pdv-payment-method" value={paymentMethod} onChange={event => {
             setPaymentMethod(event.target.value); setSelectedTerminalId("");
