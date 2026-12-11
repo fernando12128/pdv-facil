@@ -899,7 +899,7 @@ export default function PDVPage({ onNavigate }: Props) {
           <div className="pdv-payment-step-index">3 / 3 · PAGAMENTO</div>
           <h2>{electronicPayment ? "Verificar pagamento" : "Receber em dinheiro"}</h2>
           <strong className="pdv-payment-amount">{brl(payableTotal)}</strong>
-          {cashbackUsedCents > 0 && <small className="pdv-payment-cashback">Cashback utilizado: {brl(cashbackUsedCents / 100)}</small>
+          {cashbackUsedCents > 0 && <small className="pdv-payment-cashback">Cashback utilizado: {brl(cashbackUsedCents / 100)}</small>}
           <label htmlFor="pdv-payment-method">Forma de pagamento</label>
           <select id="pdv-payment-method" value={paymentMethod} onChange={event => {
             setPaymentMethod(event.target.value); setSelectedTerminalId("");
