@@ -272,12 +272,15 @@ managementRoutes.get("/customers/:id/cashback", async (req: AuthenticatedRequest
   if (!customer) return res.status(404).json({ message: "Cliente não encontrado nesta empresa." });
   const summary = await prisma.cashbackCredit.aggregate({
     where: { customerId: customer.id, marketId: marketId(req), status: "EARNED" },
-    _sum: { amountCents: true }
+    _sum: { amountCents: true, redeemedCents: true }
   });
+  const earnedCents = summary._sum.amountCents || 0;
+  const redeemedCents = summary._sum.redeemedCents || 0;
   return res.json({
     customerId: customer.id,
-    availableCents: summary._sum.amountCents || 0,
-    warning: "Saldo demonstrativo, ainda não pode ser usado como pagamento."
+    earnedCents, redeemedCents,
+    availableCents: Math.max(0, earnedCents - redeemedCents),
+    notice: "Créditos da loja podem ser usados como desconto parcial no próximo pagamento. Não equivalem à Nota Fiscal Paulista."
   });
 });
 
