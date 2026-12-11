@@ -10,6 +10,15 @@
 - O operador pode visualizar saldo de cashback do cliente no passo de identificação e o valor estimado a ganhar.
 - O registro de saldo é histórico de fidelidade e **não equivale a pagamento ou a créditos governamentais da Nota Fiscal Paulista**.
 
+## Limite máximo de uso definido pelo estabelecimento (11/12/2026)
+- O administrador configura **duas porcentagens independentes**:
+  1. **Acúmulo**: quanto a compra gera em cashback (% sobre o valor pago).
+  2. **Resgate por compra**: quanto do **saldo disponível** pode ser usado em uma única nova venda.
+- Exemplo: saldo R$ 100,00 e teto de 33% → até R$ 33,00 de cashback resgatável nesta venda; o restante do saldo continua associado ao cliente.
+- Também permanece o limite de R$ 0,01 mínimo de pagamento externo, independentemente do percentual. O cálculo arredonda o teto **para baixo ao centavo**, para nunca exceder a porcentagem.
+- Um limite de 0% bloqueia resgates, mas não precisa desligar acúmulo. Empresas já cadastradas começam com teto de 100%, para preservar o comportamento anterior até a loja alterar as regras.
+- O servidor consulta a configuração do estabelecimento na mesma transação que valida e consome saldo; alterar o percentual não apaga créditos históricos.
+
 ## Resgate de créditos (11/12/2026)
 - Na etapa **Cliente da loja?**, depois de selecionar um cadastro com saldo, o operador encontra o total disponível, o botão **Usar máximo** e um campo para resgate parcial.
 - O resgate reduz o total cobrado, como **desconto comercial**. O operador paga apenas o restante, com a forma de pagamento normal.
