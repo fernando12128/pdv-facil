@@ -343,6 +343,15 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
       }) : [];
       if (cashbackUsedCents > 0) {
         const available = credits.reduce((sum, c) => sum + c.amountCents - c.redeemedCents, 0);
+        const rules = await tx.market.findUnique({
+          where: { id: req.user!.marketId },
+          select: { cashbackMaxRedemptionBps: true }
+        });
+        if (!rules) throw new HttpError(404, "Estabelecimento não encontrado.");
+        const maximumAllowed = Math.floor(available * rules.cashbackMaxRedemptionBps / 10000);
+        if (cashbackUsedCents > maximumAllowed) {
+          throw new HttpError(409, `O cashback excede o limite de ${(rules.cashbackMaxRedemptionBps / 100).toLocaleString("pt-BR")}% do saldo disponível nesta compra.`);
+        }
         if (available < cashbackUsedCents) {
           throw new HttpError(409, "Saldo de cashback insuficiente ou alterado. Consulte o saldo novamente.");
         }
