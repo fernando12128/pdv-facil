@@ -55,6 +55,7 @@ model Market {
   cardFeeEstimatesEnabled Boolean @default(true)
   cashbackEnabled Boolean @default(false)
   cashbackRateBps Int @default(0)
+  cashbackMaxRedemptionBps Int @default(10000)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
