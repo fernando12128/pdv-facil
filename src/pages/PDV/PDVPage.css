@@ -1698,3 +1698,41 @@
   .pdv-unified-search .pdv-search-submit { padding: 0 8px; font-size: 12px; }
   .pdv-result-action { display: none; }
 }
+
+/* Diálogos operacionais: menos texto, atalhos visíveis, resgate simples. */
+.pdv-flow-dialog { padding: 18px 20px; gap: 10px; width: min(460px, calc(100vw - 22px)); }
+.pdv-flow-dialog h2 { font-size: 19px; }
+.pdv-flow-dialog .pdv-flow-hint { font-size: 11px; margin: -5px 0 4px; color: #64748b; }
+.pdv-flow-dialog .pdv-customer-box { margin-bottom: 0; }
+.pdv-flow-dialog .pdv-wizard-options { gap: 8px; }
+.pdv-flow-dialog .pdv-wizard-options button { min-height: 40px; font-size: 13px; }
+.pdv-flow-dialog .pdv-loyalty-preview {
+  display: grid;
+  gap: 7px;
+  padding: 10px 12px;
+  background: #f0fdf4;
+}
+.pdv-loyalty-controls { display:flex; flex-wrap:wrap; align-items:end; gap:8px; }
+.pdv-loyalty-controls > button {
+  border: 1px solid #86efac; border-radius: 7px;
+  padding: 9px 11px; background: #fff; color:#166534;
+  font: inherit; font-size: 12px; font-weight: 750; cursor:pointer;
+}
+.pdv-loyalty-controls > button:disabled { opacity:.45; cursor:not-allowed; }
+.pdv-loyalty-controls > label { margin: 0; font-size: 11px; color: #166534; flex:1 1 90px; }
+.pdv-loyalty-controls input {
+  width:100%; margin:4px 0 0; padding:8px;
+  border:1px solid #86efac; border-radius:7px;
+  background: #fff; color:#14532d; font:inherit;
+}
+.pdv-payment-step { gap:8px; padding:18px 20px; }
+.pdv-payment-step .pdv-payment-amount { font-size: 29px; }
+.pdv-payment-step .pdv-payment-cashback { font-size: 12px; color:#166534; }
+.pdv-payment-step .pdv-payment-notice {
+  padding:9px 11px; margin:0; font-size:12px;
+}
+.pdv-payment-step .movement-actions, .pdv-flow-dialog .movement-actions { margin-top: 8px; }
+.pdv-payment-step .movement-actions button { min-height: 42px; height:auto; padding:8px; }
+@media (max-height: 750px) {
+  .pdv-flow-dialog, .pdv-payment-step { max-height: 93dvh; overflow-y: auto; padding: 14px 16px; }
+}
