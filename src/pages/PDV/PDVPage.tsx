@@ -53,7 +53,7 @@ const paymentLabels = {
 export default function PDVPage({ onNavigate }: Props) {
   const [products, setProducts] = useState<Product[]>([]);
   const [favoriteBusyId, setFavoriteBusyId] = useState<string | null>(null);
-  const [catalogTab, setCatalogTab] = useState<"all" | "favorites">("all");
+
   const [cardRules, setCardRules] = useState<TerminalRate[]>([]);
   const [selectedTerminalId, setSelectedTerminalId] = useState("");
   const [paymentReviewOpen, setPaymentReviewOpen] = useState(false);
@@ -63,7 +63,6 @@ export default function PDVPage({ onNavigate }: Props) {
   const [user, setUser] = useState<MeResponse["user"] | null>(null);
   const [session, setSession] = useState<CashSession | null>(null);
   const [search, setSearch] = useState("");
-  const [scannerInput, setScannerInput] = useState("");
   const scannerRef = useRef<HTMLInputElement>(null);
   const [checkoutStage, setCheckoutStage] = useState<"SCANNING" | "CUSTOMER" | "NFP" | "PAYMENT">("SCANNING");
   const [nfpRequested, setNfpRequested] = useState<boolean | null>(null);
@@ -143,12 +142,18 @@ export default function PDVPage({ onNavigate }: Props) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, []);
 
-  const filtered = useMemo(() => products.filter((product) =>
-    `${product.name} ${product.sku || ""} ${product.barcode || ""} ${product.category || ""}`
-      .toLowerCase().includes(search.toLowerCase())
-  ), [products, search]);
-  const favoriteProducts = useMemo(() => products.filter(product => product.isPdvFavorite).sort((a, b) => a.name.localeCompare(b.name, "pt-BR")), [products]);
-  const catalogProducts = catalogTab === "favorites" ? filtered.filter(product => product.isPdvFavorite) : filtered;
+  const filtered = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase("pt-BR");
+    if (!query) return [];
+    // Pesquisar só quando o operador digitar; o catálogo completo não ocupa o caixa.
+    return products.filter(product =>
+      [product.name, product.sku, product.barcode, product.category]
+        .some(value => String(value || "").toLocaleLowerCase("pt-BR").includes(query))
+    ).slice(0, 18);
+  }, [products, search]);
+  const favoriteProducts = useMemo(() => products
+    .filter(product => product.isPdvFavorite)
+    .sort((a, b) => a.name.localeCompare(b.name, "pt-BR")), [products]);
   const chosenPaymentType = (Object.entries(paymentLabels).find(([, label]) => label === paymentMethod)?.[0] || "CASH") as "CASH" | "CREDIT" | "DEBIT" | "PIX";
   const selectableTerminals = cardRules.filter(rule => rule.active && rule.paymentMethod === chosenPaymentType);
   const chosenTerminal = selectableTerminals.find(rule => rule.id === selectedTerminalId) || selectableTerminals.find(rule => rule.isDefault) || selectableTerminals[0] || null;
@@ -198,38 +203,40 @@ export default function PDVPage({ onNavigate }: Props) {
     return true;
   }
 
-  // Aceita leitura automática (Enter do leitor) tanto no campo de scanner quanto na busca.
-  // A sintaxe 2*2222 é resolvida contra SKU/código de barras EXATO, nunca contra nome.
+  // Scanner costuma se comportar como teclado + Enter. Aceita quantidade*SKU
+  // no ÚNICO campo de busca e não cria produtos para códigos inexistentes.
   function addScannedCode(input: string): boolean {
     const raw = input.trim();
-    const match = raw.match(/^(\d{1,3})\*([^*]+)$/);
+    const match = raw.match(/^(\\d{1,3})\\*([^*]+)$/);
     const amount = match ? Number(match[1]) : 1;
     const code = (match ? match[2] : raw).trim();
     if (!code || code.includes("*") || !Number.isSafeInteger(amount) || amount < 1 || amount > 999) {
-      setError("Código inválido. Para multiplicar, use quantidade*código, por exemplo: 2*2222.");
+      setError("Use o SKU/código de barras ou quantidade*código, por exemplo: 2*2222.");
       return false;
     }
-    const found = products.filter(product => product.sku?.trim() === code || product.barcode?.trim() === code);
+    const found = products.filter(product =>
+      product.sku?.trim() === code || product.barcode?.trim() === code
+    );
     if (found.length !== 1) {
-      setError(found.length ? `Código ${code} está duplicado nos cadastros.` : `SKU/código de barras ${code} não encontrado.`);
+      setError(found.length
+        ? `Código ${code} está duplicado: corrija os produtos no administrativo.`
+        : `Código ${code} não localizado. Confira o SKU ou o código de barras cadastrado no produto.`);
       return false;
     }
     return add(found[0], amount);
   }
 
-  function scanProduct(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (checkoutStage !== "SCANNING") return;
-    if (addScannedCode(scannerInput)) {
-      setScannerInput("");
-      scannerRef.current?.focus();
-    }
-  }
-
-  function searchProduct(event: FormEvent<HTMLFormElement>) {
+  function submitProductSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (checkoutStage !== "SCANNING" || !search.trim()) return;
-    if (addScannedCode(search)) {
+    const raw = search.trim();
+    const quantityCode = /^\\d{1,3}\\*[^*]+$/.test(raw);
+    const exactMatches = products.filter(product =>
+      product.sku?.trim() === raw || product.barcode?.trim() === raw
+    );
+    // Digitar nome + Enter não deve lançar erro: selecione o resultado na lista.
+    if (!quantityCode && exactMatches.length === 0 && !/^\\d+$/.test(raw)) return;
+    if (addScannedCode(raw)) {
       setSearch("");
       scannerRef.current?.focus();
     }
@@ -305,7 +312,6 @@ export default function PDVPage({ onNavigate }: Props) {
 
   function clear() {
     setCart([]);
-    setScannerInput("");
     setCheckoutStage("SCANNING");
     setNfpRequested(null);
     setCustomerName("");
@@ -453,8 +459,7 @@ export default function PDVPage({ onNavigate }: Props) {
       }
       setPaymentReviewOpen(false);
       setCart([]);
-      setScannerInput("");
-      setCheckoutStage("SCANNING");
+        setCheckoutStage("SCANNING");
       setDiscount("");
       pendingSaleRef.current = null;
       await loadProducts();
@@ -569,78 +574,122 @@ export default function PDVPage({ onNavigate }: Props) {
         </div>
       </header>
 
-      <div className="pdv-workspace">
-        <div className="pdv-left-column">
-          <section className="products-panel">
-            <form className="pdv-scanner-box" onSubmit={scanProduct}>
-              <label htmlFor="pdv-scanner-input">Leitor de código de barras / SKU</label>
-              <div className="pdv-scanner-controls">
-                <input id="pdv-scanner-input" ref={scannerRef} value={scannerInput} autoComplete="off"
-                  placeholder="Bipe o produto ou digite 2*2222"
-                  onChange={e => setScannerInput(e.target.value)} disabled={checkoutStage !== "SCANNING"} />
-                <button type="submit" disabled={checkoutStage !== "SCANNING" || !scannerInput.trim()}>Adicionar</button>
-              </div>
-              <small>Exemplo: 2*2222 adiciona duas unidades. F8 continua · F9 foca o leitor.</small>
-            </form>
-            <div className="pdv-catalog-header">
-              <form className="search-box" onSubmit={searchProduct}><Search /><input aria-label="Buscar produtos por nome, SKU ou código de barras"
-                placeholder="Buscar por nome ou digitar 2*SKU + Enter" value={search} onChange={(e) => setSearch(e.target.value)} /></form>
-              <span className="pdv-catalog-count">{filtered.length} produtos</span>
+      <div className="pdv-workspace pdv-workspace-compact">
+        <section className="products-panel pdv-entry-panel" aria-label="Adicionar produtos à venda">
+          <div className="pdv-entry-head">
+            <div>
+              <h2>Adicionar produtos</h2>
+              <span>Bipe o produto, digite o código ou pesquise pelo nome</span>
             </div>
-            {error && <p className="pdv-error" role="alert">{error}</p>}
-            {success && <p className="pdv-success">{success}</p>}
-            <div className="pdv-catalog-columns">
-              <div className="pdv-catalog-main">
-                <div className="pdv-product-tabs" role="tablist" aria-label="Exibir produtos">
-                  <button type="button" role="tab" aria-selected={catalogTab === "all"} className={catalogTab === "all" ? "active" : ""}
-                    onClick={() => setCatalogTab("all")}>Todos os produtos</button>
-                  <button type="button" role="tab" aria-selected={catalogTab === "favorites"} className={catalogTab === "favorites" ? "active" : ""}
-                    onClick={() => setCatalogTab("favorites")}><Star size={15} fill={catalogTab === "favorites" ? "currentColor" : "none"} /> Favoritos <span>{favoriteProducts.length}</span></button>
-                </div>
-                {!products.length ? <div className="pdv-product-placeholder">Cadastre produtos no painel admin</div>
-                  : !catalogProducts.length ? <div className="pdv-product-placeholder">{catalogTab === "favorites" ? "Nenhum favorito ainda. Use a estrela nos produtos para marcar seus atalhos." : "Nenhum produto encontrado"}</div>
-                  : <div className="pdv-products-grid">{catalogProducts.map((product) => {
-                    const blocked = !product.allowBackorder && (product.stock <= 0 || quantity(product.id) >= product.stock);
-                    return <div className="pdv-product-tile" key={product.id}>
-                      <button type="button" className={`pdv-product-card ${product.stock <= 0 ? "out-of-stock" : ""}`}
-                        onClick={() => add(product)} disabled={blocked}
-                        aria-label={`Adicionar ${product.name} ao carrinho`}>
-                        <div><strong>{product.name}</strong>{product.sku && <small>SKU: {product.sku}</small>}</div>
-                        <div className="pdv-product-bottom"><strong>{brl(product.salePrice)}</strong><span className={product.stock <= product.minStock ? "stock-warning" : ""}>{product.stock <= 0 ? "Sem estoque" : `Estoque: ${product.stock}`}</span></div>
-                      </button>
-                      <button type="button" className={`pdv-favorite-toggle ${product.isPdvFavorite ? "is-favorite" : ""}`}
-                        disabled={favoriteBusyId !== null} onClick={() => void toggleFavorite(product)}
-                        title={product.isPdvFavorite ? "Remover dos favoritos do caixa" : "Adicionar aos favoritos do caixa"}
-                        aria-label={`${product.isPdvFavorite ? "Desfavoritar" : "Favoritar"} ${product.name}`}>
-                        <Star size={17} fill={product.isPdvFavorite ? "currentColor" : "none"} />
-                      </button>
-                    </div>;
-                  })}</div>}
-              </div>
-            </div>
-          </section>
-
-          <section className="pdv-checkout-panel" aria-label="Finalização da venda">
-            <h2>Resumo da venda</h2>
-          <div className="cart-footer">
-            <div className="cart-divider" />
-            <div className="cart-row-inputs"><input className={discountExceedsSubtotal ? "input-invalid" : ""} aria-label="Desconto em reais" title="Desconto em reais" type="number" min="0" max={subtotal || undefined} step="0.01" placeholder="Desconto (R$)" value={discount} disabled={checkoutStage !== "SCANNING"} onChange={(e) => setDiscount(e.target.value)} /></div>
-            {discountExceedsSubtotal && <p className="cart-validation-error">O desconto não pode ser maior que o subtotal.</p>}
-            <div className="subtotal-row"><span>Subtotal</span><span>{brl(subtotal)}</span></div>
-            <div className="total-row"><strong>Total</strong><strong>{brl(total)}</strong></div>
-            <div className="cart-actions"><button className="clear-button" onClick={clear}><Trash2 /> Limpar</button><button className="finish-button" disabled={!cart.length || saving || discountExceedsSubtotal || total <= 0 || checkoutStage !== "SCANNING"} onClick={continueCheckout}>Continuar venda · F8</button></div>
+            <span className="pdv-shortcut-note">F8 · Continuar</span>
           </div>
+          <form className="pdv-unified-search" onSubmit={submitProductSearch}>
+            <Search size={20} aria-hidden="true" />
+            <input ref={scannerRef} autoComplete="off" autoFocus
+              aria-label="Pesquisar produto ou ler código de barras"
+              placeholder="Nome, SKU, código de barras ou 2*2222"
+              value={search} disabled={checkoutStage !== "SCANNING"}
+              onChange={event => { setSearch(event.target.value); setError(""); }} />
+            {search && <button type="button" className="pdv-search-clear"
+              onClick={() => { setSearch(""); scannerRef.current?.focus(); }}
+              aria-label="Limpar pesquisa">×</button>}
+            <button className="pdv-search-submit" type="submit"
+              disabled={!search.trim() || checkoutStage !== "SCANNING"}>Adicionar</button>
+          </form>
+          <div className="pdv-input-hint">Enter adiciona pelo código · <strong>2*2222</strong> adiciona 2 unidades · F9 foca a busca</div>
+          {error && <p className="pdv-error" role="alert">{error}</p>}
+          {success && <p className="pdv-success" role="status">{success}</p>}
+          {search.trim() && <div className="pdv-search-results" aria-live="polite">
+            <div className="pdv-entry-section-title">
+              <strong>Resultados da pesquisa</strong><span>{filtered.length} {filtered.length === 1 ? "resultado" : "resultados"}</span>
+            </div>
+            {filtered.length ? filtered.map(product => {
+              const blocked = !product.allowBackorder &&
+                (product.stock <= 0 || quantity(product.id) >= product.stock);
+              return <div className="pdv-result-row" key={product.id}>
+                <button type="button" className="pdv-result-add" disabled={blocked}
+                  onClick={() => { if (add(product)) { setSearch(""); scannerRef.current?.focus(); } }}>
+                  <span className="pdv-result-name">{product.name}<small>{product.sku ? `SKU ${product.sku}` : product.barcode || "Sem código"}</small></span>
+                  <strong>{brl(product.salePrice)}</strong>
+                  <span className="pdv-result-action">{blocked ? "Sem estoque" : "+ Adicionar"}</span>
+                </button>
+                <button type="button"
+                  className={`pdv-small-star ${product.isPdvFavorite ? "active" : ""}`}
+                  aria-label={product.isPdvFavorite ? `Remover ${product.name} dos favoritos` : `Favoritar ${product.name}`}
+                  disabled={favoriteBusyId !== null} title="Favoritar produto"
+                  onClick={() => void toggleFavorite(product)}>
+                  <Star size={17} fill={product.isPdvFavorite ? "currentColor" : "none"} />
+                </button>
+              </div>;
+            }) : <div className="pdv-no-results">Nenhum produto correspondente. Confira o cadastro ou tente outro termo.</div>}
+          </div>}
+          <section className="pdv-quick-access" aria-label="Produtos favoritos">
+            <div className="pdv-entry-section-title">
+              <strong><Star size={16} fill="currentColor" /> Favoritos</strong>
+              <span>{favoriteProducts.length} atalhos</span>
+            </div>
+            {favoriteProducts.length ? <div className="pdv-quick-grid">
+              {favoriteProducts.map(product => {
+                const blocked = !product.allowBackorder &&
+                  (product.stock <= 0 || quantity(product.id) >= product.stock);
+                return <div className="pdv-quick-product" key={product.id}>
+                  <button type="button" disabled={blocked} className="pdv-quick-add"
+                    onClick={() => { add(product); scannerRef.current?.focus(); }}>
+                    <span>{product.name}</span>
+                    <strong>{brl(product.salePrice)}</strong>
+                    {blocked && <small>Indisponível</small>}
+                  </button>
+                  <button type="button" className="pdv-small-star active"
+                    aria-label={`Remover ${product.name} dos favoritos`}
+                    disabled={favoriteBusyId !== null}
+                    title="Remover favorito" onClick={() => void toggleFavorite(product)}>
+                    <Star size={15} fill="currentColor" />
+                  </button>
+                </div>;
+              })}
+            </div> : <p className="pdv-quick-empty">Nenhum favorito ainda. Pesquise um produto e toque na estrela para criar um atalho.</p>}
           </section>
-        </div>
+        </section>
 
-        <section className="cart-panel">
-          <div className="cart-header"><div className="cart-title"><ShoppingCart /><strong>Carrinho</strong></div><span className="cart-count">{totalItems} {totalItems === 1 ? "item" : "itens"}</span></div>
-          {!cart.length ? <div className="cart-empty">Adicione produtos</div> : <div className="cart-items">{cart.map((item) => <article className="cart-item" key={item.product.id}>
-            <div className="cart-item-info"><strong>{item.product.name}</strong><span>{brl(item.product.salePrice)}</span></div>
-            <div className="cart-item-controls"><button onClick={() => changeQuantity(item.product.id, -1)}>-</button><span>{item.quantity}</span><button onClick={() => changeQuantity(item.product.id, 1)}>+</button></div>
-            <div className="cart-item-total"><strong>{brl(item.product.salePrice * item.quantity)}</strong><button onClick={() => setCart((current) => current.filter((value) => value.product.id !== item.product.id))}>remover</button></div>
-          </article>)}</div>}
-
+        <section className="cart-panel pdv-sale-panel" aria-label="Carrinho da venda">
+          <div className="cart-header">
+            <div className="cart-title"><ShoppingCart /><strong>Venda atual</strong></div>
+            <span className="cart-count">{totalItems} {totalItems === 1 ? "unidade" : "unidades"}</span>
+          </div>
+          {!cart.length
+            ? <div className="cart-empty pdv-sale-empty">Nenhum produto adicionado. Use a busca ou escolha um favorito.</div>
+            : <div className="cart-items">{cart.map(item => <article className="cart-item" key={item.product.id}>
+                <div className="cart-item-info"><strong>{item.product.name}</strong><span>{brl(item.product.salePrice)}</span></div>
+                <div className="cart-item-controls">
+                  <button type="button" onClick={() => changeQuantity(item.product.id, -1)} aria-label={`Diminuir ${item.product.name}`}>−</button>
+                  <span>{item.quantity}</span>
+                  <button type="button" onClick={() => changeQuantity(item.product.id, 1)} aria-label={`Aumentar ${item.product.name}`}>+</button>
+                </div>
+                <div className="cart-item-total"><strong>{brl(item.product.salePrice * item.quantity)}</strong>
+                  <button type="button" onClick={() => setCart(current => current.filter(value => value.product.id !== item.product.id))}>Remover</button>
+                </div>
+              </article>)}</div>}
+          <div className="pdv-sale-footer">
+            <div className="pdv-sale-adjust">
+              <label htmlFor="pdv-sale-discount">Desconto</label>
+              <input id="pdv-sale-discount" type="number" min="0" step="0.01"
+                max={subtotal || undefined} placeholder="R$ 0,00" value={discount}
+                className={discountExceedsSubtotal ? "input-invalid" : ""}
+                disabled={checkoutStage !== "SCANNING"} onChange={event => setDiscount(event.target.value)} />
+              <span>Subtotal <strong>{brl(subtotal)}</strong></span>
+            </div>
+            {discountExceedsSubtotal && <p className="cart-validation-error">O desconto não pode ultrapassar o subtotal.</p>}
+            <div className="pdv-grand-total"><span>Total da venda</span><strong>{brl(total)}</strong></div>
+            <div className="cart-actions">
+              <button type="button" className="clear-button" onClick={clear}
+                disabled={checkoutStage !== "SCANNING" || !cart.length}>
+                <Trash2 size={18} /> Limpar
+              </button>
+              <button type="button" className="finish-button" disabled={!cart.length || saving ||
+                discountExceedsSubtotal || total <= 0 || checkoutStage !== "SCANNING"}
+                onClick={continueCheckout}>Continuar venda · F8</button>
+            </div>
+          </div>
         </section>
       </div>
 
