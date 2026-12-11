@@ -458,6 +458,47 @@ try {
     "Reenvio de venda com cliente continua idempotente");
   const cashbackAfterRetry = await request(`/management/customers/${customerId}/cashback`, { token: tokenA });
   assert(cashbackAfterRetry.status === 200 && cashbackAfterRetry.data.availableCents === 100, "Reenvio idempotente não duplica créditos");
+  const redeemCashback = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "cashback-redeem-sixty-cents", customerId, cashbackUsedCents: 60,
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(redeemCashback.status === 201 && redeemCashback.data.sale.cashbackUsedCents === 60 &&
+    redeemCashback.data.sale.total === 19.4 && redeemCashback.data.sale.discount === 0.6,
+    "Resgate de 60 centavos reduz corretamente o valor cobrado como desconto");
+  const spentBalance = await request(`/management/customers/${customerId}/cashback`, { token: tokenA });
+  assert(spentBalance.data.availableCents === 137,
+    "Saldo reflete 60 centavos consumidos e 97 centavos ganhos na nova compra");
+  const spendAgain = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "cashback-redeem-sixty-cents", customerId, cashbackUsedCents: 60,
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(spendAgain.status === 200 && spendAgain.data.sale.id === redeemCashback.data.sale.id,
+    "Idempotência impede resgates duplicados");
+  const blockedSourceCancel = await request(`/sales/${linkedCustomerSale.data.sale.id}/cancel`, {
+    token: tokenA, method: "PATCH", body: { reason: "Tentativa com crédito consumido" }
+  });
+  assert(blockedSourceCancel.status === 409, "Venda origem não pode ser cancelada com créditos em uso");
+  const cancelRedeem = await request(`/sales/${redeemCashback.data.sale.id}/cancel`, {
+    token: tokenA, method: "PATCH", body: { reason: "Estorno de venda paga com cashback" }
+  });
+  assert(cancelRedeem.status === 200, "Venda com resgate pode ser cancelada");
+  const returnedBalance = await request(`/management/customers/${customerId}/cashback`, { token: tokenA });
+  assert(returnedBalance.data.availableCents === 100,
+    "Estorno devolve cashback usado e remove crédito da própria venda");
+  const overdrawnCashback = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "cashback-overdraft-test", customerId, cashbackUsedCents: 999,
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(overdrawnCashback.status === 409, "Não pode gastar além do saldo disponível");
+  const wholeCheckoutCashback = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "cashback-whole-purchase-test", customerId, cashbackUsedCents: 2000,
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(wholeCheckoutCashback.status === 400, "Resgate total sem meio de pagamento restante é bloqueado");
   const cancelCashback = await request(`/sales/${linkedCustomerSale.data.sale.id}/cancel`, { token: tokenA, method: "PATCH", body: { reason: "Teste de estorno de cashback" } });
   assert(cancelCashback.status === 200, "Cancelamento de venda com cashback");
   const cashbackAfterCancel = await request(`/management/customers/${customerId}/cashback`, { token: tokenA });
