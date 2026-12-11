@@ -241,28 +241,33 @@ managementRoutes.patch(
 managementRoutes.get("/cashback", async (req: AuthenticatedRequest, res) => {
   const market = await prisma.market.findUnique({
     where: { id: marketId(req) },
-    select: { cashbackEnabled: true, cashbackRateBps: true }
+    select: { cashbackEnabled: true, cashbackRateBps: true, cashbackMaxRedemptionBps: true }
   });
   if (!market) return res.status(404).json({ message: "Empresa não encontrada." });
-  return res.json({ enabled: market.cashbackEnabled, percent: market.cashbackRateBps / 100 });
+  return res.json({ enabled: market.cashbackEnabled, percent: market.cashbackRateBps / 100, maxRedemptionPercent: market.cashbackMaxRedemptionBps / 100 });
 });
 managementRoutes.put("/cashback", async (req: AuthenticatedRequest, res) => {
   if (!req.user || !["OWNER", "MANAGER"].includes(req.user.role)) {
     return res.status(403).json({ message: "Sem permissão para alterar o cashback." });
   }
-  const { enabled, percent } = req.body || {};
+  const { enabled, percent, maxRedemptionPercent } = req.body || {};
   if (typeof enabled !== "boolean" || typeof percent !== "number" ||
       !Number.isFinite(percent) || percent < 0 || percent > 100 ||
       !Number.isInteger(Math.round(percent * 100)) ||
       Math.abs(percent * 100 - Math.round(percent * 100)) > 0.000001) {
-    return res.status(400).json({ message: "Informe ativação e percentual entre 0 e 100, com até duas casas decimais." });
+    return res.status(400).json({ message: "Informe ativação e percentual de cashback entre 0 e 100." });
+  }
+  if (typeof maxRedemptionPercent !== "number" || !Number.isFinite(maxRedemptionPercent) ||
+      maxRedemptionPercent < 0 || maxRedemptionPercent > 100 ||
+      Math.abs(maxRedemptionPercent * 100 - Math.round(maxRedemptionPercent * 100)) > 0.000001) {
+    return res.status(400).json({ message: "O limite de utilização deve estar entre 0% e 100%, com até duas casas decimais." });
   }
   const market = await prisma.market.update({
     where: { id: marketId(req) },
-    data: { cashbackEnabled: enabled, cashbackRateBps: Math.round(percent * 100) },
-    select: { cashbackEnabled: true, cashbackRateBps: true }
+    data: { cashbackEnabled: enabled, cashbackRateBps: Math.round(percent * 100), cashbackMaxRedemptionBps: Math.round(maxRedemptionPercent * 100) },
+    select: { cashbackEnabled: true, cashbackRateBps: true, cashbackMaxRedemptionBps: true }
   });
-  return res.json({ enabled: market.cashbackEnabled, percent: market.cashbackRateBps / 100 });
+  return res.json({ enabled: market.cashbackEnabled, percent: market.cashbackRateBps / 100, maxRedemptionPercent: market.cashbackMaxRedemptionBps / 100 });
 });
 managementRoutes.get("/customers/:id/cashback", async (req: AuthenticatedRequest, res) => {
   const customer = await prisma.customer.findFirst({
