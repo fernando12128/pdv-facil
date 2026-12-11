@@ -557,7 +557,7 @@ export default function PDVPage({ onNavigate }: Props) {
           event.preventDefault(); setNfpRequested(true);
           const doc = selectedCustomer?.document?.replace(/\\D/g, "") || "";
           if (doc.length === 11) setRecipientTaxId(doc);
-          document.getElementById("pdv-nfp-document")?.focus();
+          requestAnimationFrame(() => document.getElementById("pdv-nfp-document")?.focus());
         }
         if (key === "F3" && total < 10000) {
           event.preventDefault(); setNfpRequested(false); setRecipientTaxId("");
