@@ -967,14 +967,17 @@ export default function PDVPage({ onNavigate }: Props) {
             {receipt.items.map(item => <div className="receipt-line" key={item.id}>
               <span>{item.quantity}× {item.productName}</span><span>{brl(item.total)}</span>
             </div>)}
+            {(receipt.cashbackUsedCents || 0) > 0 && <div className="receipt-line">
+              <span>Cashback utilizado</span><span>- {brl((receipt.cashbackUsedCents || 0) / 100)}</span>
+            </div>}
             <div className="receipt-line receipt-total"><strong>Total</strong><strong>{brl(receipt.total)}</strong></div>
           </div>
           <div className="pdv-document-step">
             <h3>Documento fiscal da venda</h3>
-            <p className="pdv-fidelity-note">Padrão: Cupom fiscal. O documento ainda não foi emitido pela SEFAZ.</p>
+            <p className="pdv-fidelity-note">Documento não emitido. Integração fiscal em preparação.</p>
             <button type="button" className="pdv-document-edit-toggle"
               onClick={() => setDocumentEditOpen(open => !open)}>
-              {documentEditOpen ? "Fechar alteração" : "Alterar para Nota fiscal ou revisar documento"}
+              {documentEditOpen ? "Fechar opções" : "Alterar documento"}
             </button>
             {documentEditOpen && <>
             <div className="pdv-document-options">
@@ -1008,18 +1011,18 @@ export default function PDVPage({ onNavigate }: Props) {
                 disabled={fiscalChoiceSaving || documentConflict ||
                   (fiscalDocumentType === "NFE" && (![11,14].includes(recipientTaxId.length) || !(receipt.customerName || customerName.trim())))}
                 onClick={() => void saveFiscalChoice(receipt, fiscalDocumentType)}>
-                {fiscalChoiceSaving ? "Salvando..." : "Registrar escolha do documento"}
+                {fiscalChoiceSaving ? "Salvando..." : "Salvar documento"}
               </button>
             </>}
             </>}
             {receipt.fiscalDocumentType !== "NONE" && <p className="pdv-fiscal-warning" role="status">
-              {receipt.fiscalDocumentType === "NFCE" ? "Cupom fiscal" : "Nota fiscal"} solicitado, mas NÃO emitido. Integração fiscal pendente.
+              {receipt.fiscalDocumentType === "NFCE" ? "Cupom fiscal" : "Nota fiscal"} pendente de emissão.
             </p>}
           </div>
           {error && <p className="pdv-error" role="alert">{error}</p>}
           <div className="movement-actions">
-            <button type="button" onClick={() => { setReceipt(null); setCustomerName(""); setSelectedCustomerId(null); setRecipientTaxId(""); setFiscalDocumentType("NONE"); setError(""); }}>Fechar</button>
-            <button type="button" onClick={() => window.print()}><Printer /> Imprimir comprovante não fiscal</button>
+            <button type="button" onClick={() => { setReceipt(null); setCustomerName(""); setSelectedCustomerId(null); setRecipientTaxId(""); setFiscalDocumentType("NONE"); setError(""); }}>F8 · Nova venda</button>
+            <button type="button" onClick={() => window.print()}><Printer /> F7 · Imprimir comprovante</button>
           </div>
         </section>
       </div>}
