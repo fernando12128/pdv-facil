@@ -425,9 +425,9 @@ try {
   assert(wrongRecipient.status === 400, "Documento fiscal divergente do cliente selecionado é bloqueado");
   const cashbackBefore = await request("/management/cashback", { token: tokenA });
   assert(cashbackBefore.status === 200 && cashbackBefore.data.enabled === false, "Cashback padrão desativado");
-  const invalidCashback = await request("/management/cashback", { token: tokenA, method: "PUT", body: { enabled: true, percent: 120 } });
+  const invalidCashback = await request("/management/cashback", { token: tokenA, method: "PUT", body: { enabled: true, percent: 120, maxRedemptionPercent: 100 } });
   assert(invalidCashback.status === 400, "Rejeita percentual acima de 100");
-  const setCashback = await request("/management/cashback", { token: tokenA, method: "PUT", body: { enabled: true, percent: 5 } });
+  const setCashback = await request("/management/cashback", { token: tokenA, method: "PUT", body: { enabled: true, percent: 5, maxRedemptionPercent: 100 } });
   assert(setCashback.status === 200 && setCashback.data.percent === 5, "Loja configura cashback de cinco por cento");
   const linkedCustomerSale = await request("/sales", {
     token: tokenA, method: "POST", body: {
@@ -458,6 +458,29 @@ try {
     "Reenvio de venda com cliente continua idempotente");
   const cashbackAfterRetry = await request(`/management/customers/${customerId}/cashback`, { token: tokenA });
   assert(cashbackAfterRetry.status === 200 && cashbackAfterRetry.data.availableCents === 100, "Reenvio idempotente não duplica créditos");
+  const invalidLimit = await request("/management/cashback", {
+    token: tokenA, method: "PUT",
+    body: { enabled: true, percent: 5, maxRedemptionPercent: 101 }
+  });
+  assert(invalidLimit.status === 400, "Empresa não pode configurar limite acima de 100%");
+  const thirtyThreeLimit = await request("/management/cashback", {
+    token: tokenA, method: "PUT",
+    body: { enabled: true, percent: 5, maxRedemptionPercent: 33 }
+  });
+  assert(thirtyThreeLimit.status === 200 && thirtyThreeLimit.data.maxRedemptionPercent === 33,
+    "Empresa configura 33 por cento do saldo como teto de cashback por compra");
+  const overConfiguredLimit = await request("/sales", {
+    token: tokenA, method: "POST",
+    body: { paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+      idempotencyKey: "cashback-limit-bypass-test", customerId, cashbackUsedCents: 34,
+      items: [{ productId: product.data.product.id, quantity: 1 }] }
+  });
+  assert(overConfiguredLimit.status === 409, "Servidor bloqueia uso de 34 centavos de saldo 100 com limite de 33 por cento");
+  const restoreLimit = await request("/management/cashback", {
+    token: tokenA, method: "PUT",
+    body: { enabled: true, percent: 5, maxRedemptionPercent: 100 }
+  });
+  assert(restoreLimit.status === 200, "Limite pode retornar a 100 por cento");
   const redeemCashback = await request("/sales", { token: tokenA, method: "POST", body: {
     paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
     idempotencyKey: "cashback-redeem-sixty-cents", customerId, cashbackUsedCents: 60,
@@ -503,7 +526,7 @@ try {
   assert(cancelCashback.status === 200, "Cancelamento de venda com cashback");
   const cashbackAfterCancel = await request(`/management/customers/${customerId}/cashback`, { token: tokenA });
   assert(cashbackAfterCancel.status === 200 && cashbackAfterCancel.data.availableCents === 0, "Crédito é estornado no cancelamento");
-  const cashbackOff = await request("/management/cashback", { token: tokenA, method: "PUT", body: { enabled: false, percent: 5 } });
+  const cashbackOff = await request("/management/cashback", { token: tokenA, method: "PUT", body: { enabled: false, percent: 5, maxRedemptionPercent: 100 } });
   assert(cashbackOff.status === 200 && cashbackOff.data.enabled === false, "Loja pode desativar novos créditos");
   const invalidFiscalSale = await request("/sales", { token: tokenA, method: "POST", body: {
     paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
