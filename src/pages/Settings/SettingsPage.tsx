@@ -13,7 +13,7 @@ export default function SettingsPage({ onLogout, onNavigate }: Props) {
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
-  const [cashback, setCashback] = useState({ enabled: false, percent: 0 });
+  const [cashback, setCashback] = useState({ enabled: false, percent: 0, maxRedemptionPercent: 100 });
   const [cashbackSaving, setCashbackSaving] = useState(false);
   const [cashbackFeedback, setCashbackFeedback] = useState("");
 
@@ -82,9 +82,17 @@ export default function SettingsPage({ onLogout, onNavigate }: Props) {
                 onChange={event => setCashback(old => ({ ...old, percent: Number(event.target.value) }))} />
               <small>Exemplo: 5% de uma compra de R$ 100,00 gera R$ 5,00 em créditos.</small>
             </div>
+            <div className="field">
+              <label htmlFor="cashback-redemption-limit">Limite máximo de utilização por compra (%)</label>
+              <input id="cashback-redemption-limit" type="number" min={0} max={100} step="0.01"
+                value={cashback.maxRedemptionPercent}
+                onChange={event => setCashback(old => ({ ...old, maxRedemptionPercent: Number(event.target.value) }))} />
+              <small>Exemplo: 33% permite usar até R$ 33,00 de um saldo de R$ 100,00 nesta compra.
+                O limite é sobre o saldo, não sobre o preço da compra.</small>
+            </div>
             <p style={{ fontSize: 12, color: "var(--muted-foreground)", margin: 0 }}>
               O crédito é concedido apenas em vendas concluídas vinculadas a cliente cadastrado,
-              e estornado se a venda for cancelada. Resgate dos créditos ainda não está habilitado.
+              e estornado se a venda for cancelada. O cliente pode usar até o limite percentual configurado, respeitando o valor da compra.
               Cashback da loja é separado dos créditos da Nota Fiscal Paulista.
             </p>
             {cashbackFeedback && <p className="feedback-success" role="status">{cashbackFeedback}</p>}
