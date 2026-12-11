@@ -581,6 +581,12 @@ salesRoutes.patch("/:id/cancel", async (req: AuthenticatedRequest, res) => {
       });
       if (!current) throw new HttpError(404, "Venda não encontrada.");
       if (current.status !== "COMPLETED") throw new HttpError(409, "A venda já foi cancelada.");
+      // Um cashback já utilizado em outra venda não pode ser simplesmente
+      // removido. É necessário estornar primeiro a venda que o consumiu.
+      const earnedCredit = await tx.cashbackCredit.findUnique({ where: { saleId: current.id } });
+      if (earnedCredit && earnedCredit.redeemedCents > 0) {
+        throw new HttpError(409, "O cashback desta venda já foi utilizado. Cancele primeiro a venda que consumiu o saldo.");
+      }
       const fiscalDoc = await tx.fiscalDocument.findUnique({ where: { saleId: current.id } });
       if (fiscalDoc && fiscalDoc.status !== "PREPARING" && fiscalDoc.status !== "CANCELLED_UNSENT") {
         throw new HttpError(409, "Documento fiscal em processamento ou autorizado. Realize o cancelamento fiscal correspondente antes de cancelar a venda.");
