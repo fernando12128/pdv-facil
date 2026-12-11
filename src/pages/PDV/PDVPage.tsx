@@ -267,7 +267,7 @@ export default function PDVPage({ onNavigate }: Props) {
     setCashbackInput("0,00");
     void managementService.cashback.customerBalance(customer.id)
       .then(result => setCustomerBalanceCents(result.availableCents))
-      .catch(() => setCustomerBalanceCents(null));
+      .catch(() => { setCustomerBalanceCents(-1); setError("Não foi possível consultar o cashback deste cliente."); });
   }
 
   async function registerCustomer() {
@@ -799,6 +799,7 @@ export default function PDVPage({ onNavigate }: Props) {
                 onFocus={() => setCustomerPickerOpen(true)}
                 onChange={e => {
                   setCustomerName(e.target.value); setSelectedCustomerId(null);
+                  setCustomerBalanceCents(null); setCashbackUsedCents(0); setCashbackInput("0,00");
                   setCustomerPickerOpen(true);
                 }} />
               {selectedCustomer ? <div className="pdv-customer-confirmed" role="status">
@@ -827,7 +828,7 @@ export default function PDVPage({ onNavigate }: Props) {
 
 
             {selectedCustomer && <div className="pdv-loyalty-preview">
-              <strong>Cashback disponível: {customerBalanceCents === null ? "Consultando..." : brl(customerBalanceCents / 100)}</strong>
+              <strong>Cashback disponível: {customerBalanceCents === null ? "Consultando..." : customerBalanceCents < 0 ? "Indisponível" : brl(customerBalanceCents / 100)}</strong>
               <div className="pdv-loyalty-controls">
                 <button type="button" disabled={!maxCashbackCents}
                   onClick={() => { setCashbackUsedCents(maxCashbackCents); setCashbackInput((maxCashbackCents / 100).toFixed(2).replace(".", ",")); }}>
