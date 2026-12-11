@@ -816,7 +816,7 @@ export default function PDVPage({ onNavigate }: Props) {
                     aria-label="Valor de cashback que será usado"
                     value={cashbackInput}
                     onChange={event => {
-                      const raw = event.target.value.replace(/[^\\d,.]/g, "");
+                      const raw = event.target.value.replace(/[^\d,.]/g, "");
                       setCashbackInput(raw);
                       const cents = Math.round(Number(raw.replace(",", ".") || "0") * 100);
                       if (Number.isFinite(cents)) setCashbackUsedCents(Math.max(0, Math.min(maxCashbackCents, cents)));
