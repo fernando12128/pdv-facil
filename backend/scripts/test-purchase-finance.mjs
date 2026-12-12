@@ -70,10 +70,41 @@ try {
   assert(ready, "API iniciada", serverLogs);
   const tokenA = await register("a");
   const tokenB = await register("b");
+  const readinessInitial = await request("/fiscal/readiness", { token: tokenA });
+  assert(readinessInitial.status === 200 && readinessInitial.data.readyToIssue === false &&
+    readinessInitial.data.issuanceEnabled === false,
+    "Diagnóstico fiscal nunca indica emissão habilitada sem credenciamento");
+  const initialDocuments = await request("/fiscal/documents", { token: tokenA });
+  assert(initialDocuments.status === 200 && initialDocuments.data.documents.length === 0,
+    "Fila de documentos fiscais inicia vazia");
+
   const product = await request("/products", { token: tokenA, method: "POST", body: {
     name: "Produto Teste", salePrice: 20, cost: 10, stock: 5
   } });
   assert(product.status === 201, "Produto criado");
+
+  const favoriteOn = await request(`/products/${product.data.product.id}/pdv-favorite`, {
+    token: tokenA, method: "PATCH", body: { isFavorite: true }
+  });
+  assert(favoriteOn.status === 200 && favoriteOn.data.product.isPdvFavorite === true &&
+    favoriteOn.data.product.isFeatured === false, "Favorito do PDV sem alterar destaques da loja online");
+  const favoriteList = await request("/products", { token: tokenA });
+  assert(favoriteList.data.products.find(item => item.id === product.data.product.id)?.isPdvFavorite === true,
+    "Favoritos persistem na listagem após atualização");
+  const foreignFavorite = await request(`/products/${product.data.product.id}/pdv-favorite`, {
+    token: tokenB, method: "PATCH", body: { isFavorite: false }
+  });
+  assert(foreignFavorite.status === 404, "Empresa diferente não altera favorito do PDV");
+  const invalidFavorite = await request(`/products/${product.data.product.id}/pdv-favorite`, {
+    token: tokenA, method: "PATCH", body: { isFavorite: "sim" }
+  });
+  assert(invalidFavorite.status === 400, "Favorito exige valor booleano");
+  const favoriteOff = await request(`/products/${product.data.product.id}/pdv-favorite`, {
+    token: tokenA, method: "PATCH", body: { isFavorite: false }
+  });
+  assert(favoriteOff.status === 200 && favoriteOff.data.product.isPdvFavorite === false,
+    "Remover favorito mantém produto disponível");
+
   const withStock = await request(`/products/${product.data.product.id}`, { token: tokenA, method: "DELETE" });
   assert(withStock.status === 409, "Exclusão de produto com estoque é bloqueada");
   const disposable = await request("/products", { token: tokenA, method: "POST", body: {
@@ -107,6 +138,32 @@ try {
   const tenantRotation = await request("/management/stock/rotation", { token: tokenB });
   assert(tenantRotation.status === 200 && !tenantRotation.data.items.some(item => item.id === oldProduct.data.product.id),
     "Produtos sem giro isolados entre empresas");
+  const fiscalBefore = await request("/fiscal/settings", { token: tokenA });
+  assert(fiscalBefore.status === 200 && fiscalBefore.data.settings.issuanceEnabled === false &&
+    fiscalBefore.data.integration.apiCallsEnabled === false, "Emissão fiscal inicia completamente desativada");
+  const invalidFiscal = await request("/fiscal/settings", { token: tokenA, method: "PUT", body: {
+    legalName: "Comércio Teste", cnpj: "11111111111111", receiptWidth: 80
+  } });
+  assert(invalidFiscal.status === 400, "CNPJ inválido bloqueado");
+  const configured = await request("/fiscal/settings", { token: tokenA, method: "PUT", body: {
+    legalName: "Loja Homologação", tradeName: "Loja de Teste", cnpj: "11222333000181",
+    stateCode: "SP", cityName: "São Paulo", cityIbgeCode: "3550308",
+    taxRegime: "SIMPLES_NACIONAL", street: "Rua Teste", streetNumber: "10",
+    receiptWidth: 58, issuanceEnabled: true, environment: "PRODUCTION"
+  } });
+  assert(configured.status === 200 && configured.data.settings.issuanceEnabled === false &&
+    configured.data.settings.environment === "HOMOLOGATION", "Configurações impedem ativação fiscal por requisição");
+  const fiscalOtherTenant = await request("/fiscal/settings", { token: tokenB });
+  assert(fiscalOtherTenant.status === 200 && !fiscalOtherTenant.data.settings.cnpj,
+    "Configurações fiscais isoladas entre empresas");
+  const fiscalProductResult = await request(`/products/${product.data.product.id}`, { token: tokenA, method: "PUT", body: {
+    name: "Produto Teste", sku: "", barcode: "", category: "", brand: "",
+    isActive: true, salePrice: 20, cost: 10, useSameOnlinePrice: true, onlinePrice: 20,
+    stock: 5, minStock: 0, allowBackorder: false, isVisibleOnline: false,
+    description: "", imageUrl: "", isFeatured: false, allowPickup: true, allowDelivery: true,
+    ncm: "22021000", cest: "", cfop: "5102", fiscalUnit: "UN", originCode: "0", taxSituation: "102"
+  } });
+  assert(fiscalProductResult.status === 200 && fiscalProductResult.data.product.ncm === "22021000", "Classificação fiscal do produto atualizada");
   const supplier = await request("/purchases/suppliers", { token: tokenA, method: "POST", body: { name: "Distribuidora Teste" } });
   assert(supplier.status === 201, "Fornecedor criado");
   const dueDate = "2026-12-10";
@@ -216,6 +273,115 @@ try {
     paymentMethod: "DEBIT", providerName: "Maquininha fictícia", feePercent: 1.75, settlementDays: 1
   } });
   assert(cardRule.status === 200 && cardRule.data.rule.feeBps === 175, "Taxa de cartão salva por empresa");
+  const secondMachine = await request("/finance-ops/card-fees", { token: tokenA, method: "PUT", body: {
+    paymentMethod: "DEBIT", providerName: "Maquininha alternativa", feePercent: 0.9, settlementDays: 2, isDefault: false
+  } });
+  assert(secondMachine.status === 200, "Segunda maquininha na mesma modalidade cadastrada");
+  const pixTerminal = await request("/finance-ops/card-fees", { token: tokenA, method: "PUT", body: {
+    paymentMethod: "PIX", providerName: "Pix maquininha", feePercent: 0, settlementDays: 0, isDefault: true
+  } });
+  assert(pixTerminal.status === 200 && pixTerminal.data.rule.paymentMethod === "PIX", "Pix tem maquininha própria");
+  const terminalList = await request("/finance-ops/card-fees", { token: tokenA });
+  assert(terminalList.data.rules.filter(r => r.paymentMethod === "DEBIT").length === 2 &&
+    terminalList.data.rules.find(r => r.providerName === "Maquininha fictícia")?.isDefault === true,
+    "Regras para várias maquininhas coexistem sem substituir a padrão");
+  const newDefault = await request(`/finance-ops/card-fees/${secondMachine.data.rule.id}/default`, {
+    token: tokenA, method: "PATCH"
+  });
+  assert(newDefault.status === 200, "Alternativa pode tornar-se padrão");
+  const afterDefault = await request("/finance-ops/card-fees", { token: tokenA });
+  assert(afterDefault.data.rules.find(r => r.id === secondMachine.data.rule.id)?.isDefault === true &&
+    afterDefault.data.rules.find(r => r.id === cardRule.data.rule.id)?.isDefault === false,
+    "Somente uma maquininha padrão por modalidade");
+  const alternateDisabled = await request(`/finance-ops/card-fees/${secondMachine.data.rule.id}/status`, {
+    token: tokenA, method: "PATCH"
+  });
+  assert(alternateDisabled.status === 200, "Maquininha pode ser desativada");
+  const afterDisable = await request("/finance-ops/card-fees", { token: tokenA });
+  assert(afterDisable.data.rules.find(r => r.id === cardRule.data.rule.id)?.isDefault === true &&
+    afterDisable.data.rules.find(r => r.id === secondMachine.data.rule.id)?.active === false,
+    "Ao desativar padrão, alternativa ativa assume");
+  const forbiddenChange = await request(`/finance-ops/card-fees/${cardRule.data.rule.id}/default`, {
+    token: tokenB, method: "PATCH"
+  });
+  assert(forbiddenChange.status === 404, "Outra empresa não altera maquininha");
+  const disableEstimates = await request("/finance-ops/card-fees/settings", {
+    token: tokenA, method: "PATCH", body: { enabled: false }
+  });
+  assert(disableEstimates.status === 200 && disableEstimates.data.estimatesEnabled === false,
+    "Empresa pode desligar cálculo de taxas");
+  const disabledForecast = await request("/finance-ops/card-forecast?month=2026-12", { token: tokenA });
+  assert(disabledForecast.status === 200 && disabledForecast.data.estimatesEnabled === false &&
+    disabledForecast.data.forecast.length === 0, "Previsão realmente desativada");
+  const otherFeeSettings = await request("/finance-ops/card-fees", { token: tokenB });
+  assert(otherFeeSettings.data.estimatesEnabled === true, "Desativação de estimativas não afeta outra empresa");
+  const enableEstimates = await request("/finance-ops/card-fees/settings", {
+    token: tokenA, method: "PATCH", body: { enabled: true }
+  });
+  assert(enableEstimates.status === 200, "Reativação de estimativas funciona");
+  const jointMachine = await request("/finance-ops/card-machines", {
+    token: tokenA, method: "PUT", body: {
+      providerName: "Maquininha três funções", makeDefault: false,
+      modalities: [
+        { paymentMethod: "CREDIT", feePercent: 2.6, settlementDays: 30 },
+        { paymentMethod: "DEBIT", feePercent: 1.25, settlementDays: 1 },
+        { paymentMethod: "PIX", feePercent: 0, settlementDays: 0 }
+      ]
+    }
+  });
+  assert(jointMachine.status === 200 && jointMachine.data.rules.length === 3,
+    "Cadastro único com crédito, débito e Pix");
+  const jointList = await request("/finance-ops/card-fees", { token: tokenA });
+  assert(jointList.data.rules.filter(rule => rule.providerName === "Maquininha três funções").length === 3 &&
+    jointList.data.rules.filter(rule => rule.paymentMethod === "DEBIT" && rule.isDefault).length === 1,
+    "Uma maquininha é agrupada sem substituir padrão de outra");
+  const changedMachine = await request("/finance-ops/card-machines", {
+    token: tokenA, method: "PUT", body: {
+      providerName: "Maquininha três funções", replaceModalities: true, makeDefault: false,
+      modalities: [
+        { paymentMethod: "CREDIT", feePercent: 2.1, settlementDays: 15 },
+        { paymentMethod: "PIX", feePercent: 0.5, settlementDays: 0 }
+      ]
+    }
+  });
+  assert(changedMachine.status === 200 && changedMachine.data.rules.length === 2,
+    "Edição aceita apenas modalidades selecionadas");
+  const afterMachineEdit = await request("/finance-ops/card-fees", { token: tokenA });
+  const editedRates = afterMachineEdit.data.rules.filter(rule => rule.providerName === "Maquininha três funções");
+  assert(editedRates.length === 3 &&
+    editedRates.find(rule => rule.paymentMethod === "CREDIT")?.feeBps === 210 &&
+    editedRates.find(rule => rule.paymentMethod === "CREDIT")?.settlementDays === 15 &&
+    editedRates.find(rule => rule.paymentMethod === "PIX")?.feeBps === 50 &&
+    editedRates.find(rule => rule.paymentMethod === "DEBIT")?.active === false,
+    "Edição atualiza as taxas e desativa a modalidade desmarcada sem excluir histórico");
+  assert(afterMachineEdit.data.rules.filter(rule => rule.paymentMethod === "DEBIT" && rule.active && rule.isDefault).length === 1,
+    "Desativar modalidade não deixa duas maquininhas padrão");
+  const reenableMachine = await request("/finance-ops/card-machines", {
+    token: tokenA, method: "PUT", body: {
+      providerName: "Maquininha três funções", replaceModalities: true,
+      modalities: [
+        { paymentMethod: "CREDIT", feePercent: 2.1, settlementDays: 15 },
+        { paymentMethod: "DEBIT", feePercent: 1.15, settlementDays: 1 },
+        { paymentMethod: "PIX", feePercent: 0.5, settlementDays: 0 }
+      ]
+    }
+  });
+  assert(reenableMachine.status === 200, "Edição pode reativar modalidade");
+  const afterReenable = await request("/finance-ops/card-fees", { token: tokenA });
+  assert(afterReenable.data.rules.find(rule =>
+    rule.providerName === "Maquininha três funções" && rule.paymentMethod === "DEBIT")?.active === true,
+    "Reativação de modalidade persiste");
+  const badJoint = await request("/finance-ops/card-machines", {
+    token: tokenA, method: "PUT", body: {
+      providerName: "Inválida", modalities: [
+        { paymentMethod: "CREDIT", feePercent: 1, settlementDays: 1 },
+        { paymentMethod: "CREDIT", feePercent: 2, settlementDays: 1 }
+      ]
+    }
+  });
+  assert(badJoint.status === 400, "Não permite modalidade duplicada na mesma maquininha");
+  const foreignJoint = await request("/finance-ops/card-fees", { token: tokenB });
+  assert(foreignJoint.data.rules.length === 0, "Maquininhas agrupadas isoladas entre empresas");
   const otherRules = await request("/finance-ops/card-fees", { token: tokenB });
   assert(otherRules.status === 200 && otherRules.data.rules.length === 0, "Configuração de cartão não vaza entre empresas");
   const forecast = await request("/finance-ops/card-forecast?month=2026-12", { token: tokenA });
@@ -225,17 +391,299 @@ try {
   const seed = new Database(dbPath);
   seed.prepare('INSERT INTO "PaymentSetting" ("id","marketId","type","isEnabled","createdAt","updatedAt") VALUES (?,?,?,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)')
     .run("payment-pix-test", tenantId, "PIX");
+  seed.prepare('INSERT INTO "PaymentSetting" ("id","marketId","type","isEnabled","createdAt","updatedAt") VALUES (?,?,?,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)')
+    .run("payment-debit-test", tenantId, "DEBIT");
   seed.close();
   const cashSession = await request("/cash-sessions/open", { token: tokenA, method: "POST", body: {
     registerKey: "PIX-TEST", openingAmount: 0
   } });
   assert(cashSession.status === 201, "Caixa de teste aberto");
+  const registeredCustomer = await request("/management/customers", {
+    token: tokenA, method: "POST", body: {
+      name: "Ana Compradora", phone: "11999991111",
+      email: "ana@example.test", document: "123.456.789-09"
+    }
+  });
+  assert(registeredCustomer.status === 201, "Cliente pode ser cadastrado na área administrativa");
+  const customerId = registeredCustomer.data.customer.id;
+  const foreignCustomerSale = await request("/sales", {
+    token: tokenB, method: "POST", body: {
+      paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+      idempotencyKey: "customer-from-another-tenant",
+      customerId, items: [{ productId: product.data.product.id, quantity: 1 }]
+    }
+  });
+  assert(foreignCustomerSale.status === 404, "Outra empresa não pode vincular cliente alheio");
+  const wrongRecipient = await request("/sales", {
+    token: tokenA, method: "POST", body: {
+      paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+      idempotencyKey: "customer-wrong-tax-id", customerId,
+      fiscalDocumentType: "NFE", recipientTaxId: "12345678000190",
+      items: [{ productId: product.data.product.id, quantity: 1 }]
+    }
+  });
+  assert(wrongRecipient.status === 400, "Documento fiscal divergente do cliente selecionado é bloqueado");
+  const cashbackBefore = await request("/management/cashback", { token: tokenA });
+  assert(cashbackBefore.status === 200 && cashbackBefore.data.enabled === false, "Cashback padrão desativado");
+  const invalidCashback = await request("/management/cashback", { token: tokenA, method: "PUT", body: { enabled: true, percent: 120, maxRedemptionPercent: 100 } });
+  assert(invalidCashback.status === 400, "Rejeita percentual acima de 100");
+  const setCashback = await request("/management/cashback", { token: tokenA, method: "PUT", body: { enabled: true, percent: 5, maxRedemptionPercent: 100 } });
+  assert(setCashback.status === 200 && setCashback.data.percent === 5, "Loja configura cashback de cinco por cento");
+  const linkedCustomerSale = await request("/sales", {
+    token: tokenA, method: "POST", body: {
+      paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+      idempotencyKey: "customer-linked-checkout", customerId,
+      customerName: "Nome falsificado pelo navegador",
+      items: [{ productId: product.data.product.id, quantity: 1 }]
+    }
+  });
+  assert(linkedCustomerSale.status === 201 &&
+    linkedCustomerSale.data.sale.customerId === customerId &&
+    linkedCustomerSale.data.sale.customerName === "Ana Compradora",
+    "Venda utiliza ID e nome do cadastro do cliente, ignorando nome falso enviado");
+  const blockedDeleteLoyalCustomer = await request(`/management/customers/${customerId}`, { token: tokenA, method: "DELETE" });
+  assert(blockedDeleteLoyalCustomer.status === 409, "Cliente com histórico de cashback não é excluído");
+  const balanceAfterEarn = await request(`/management/customers/${customerId}/cashback`, { token: tokenA });
+  assert(balanceAfterEarn.status === 200 && balanceAfterEarn.data.availableCents === 100, "Venda de 20 reais gera um real com cashback de cinco por cento");
+  const balanceForeignTenant = await request(`/management/customers/${customerId}/cashback`, { token: tokenB });
+  assert(balanceForeignTenant.status === 404, "Saldo não pode ser consultado por outra empresa");
+  const previousCustomerSale = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "customer-linked-checkout", customerId,
+    customerName: "Nome falsificado pelo navegador",
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(previousCustomerSale.status === 200 &&
+    previousCustomerSale.data.sale.id === linkedCustomerSale.data.sale.id,
+    "Reenvio de venda com cliente continua idempotente");
+  const cashbackAfterRetry = await request(`/management/customers/${customerId}/cashback`, { token: tokenA });
+  assert(cashbackAfterRetry.status === 200 && cashbackAfterRetry.data.availableCents === 100, "Reenvio idempotente não duplica créditos");
+  const invalidLimit = await request("/management/cashback", {
+    token: tokenA, method: "PUT",
+    body: { enabled: true, percent: 5, maxRedemptionPercent: 101 }
+  });
+  assert(invalidLimit.status === 400, "Empresa não pode configurar limite acima de 100%");
+  const thirtyThreeLimit = await request("/management/cashback", {
+    token: tokenA, method: "PUT",
+    body: { enabled: true, percent: 5, maxRedemptionPercent: 33 }
+  });
+  assert(thirtyThreeLimit.status === 200 && thirtyThreeLimit.data.maxRedemptionPercent === 33,
+    "Empresa configura teto de 33 por cento DO VALOR DA COMPRA");
+  // Uma compra de R$ 20 permite até R$ 6,60 pelo percentual. O cliente
+  // possui R$ 1,00 de saldo; por isso é válido gastar R$ 0,34, acima de 33% do saldo.
+  const purchaseBasedLimit = await request("/sales", {
+    token: tokenA, method: "POST",
+    body: { paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+      idempotencyKey: "cashback-limit-purchase-33pct", customerId, cashbackUsedCents: 34,
+      items: [{ productId: product.data.product.id, quantity: 1 }] }
+  });
+  assert(purchaseBasedLimit.status === 201 && purchaseBasedLimit.data.sale.total === 19.66,
+    "Percentual limita valor da compra, não percentual de créditos acumulados");
+  const undoPurchaseBased = await request(`/sales/${purchaseBasedLimit.data.sale.id}/cancel`, {
+    token: tokenA, method: "PATCH", body: { reason: "Homologação do limite sobre o valor da compra" }
+  });
+  assert(undoPurchaseBased.status === 200, "Cancelar teste devolve cashback consumido");
+  const veryLowLimit = await request("/management/cashback", {
+    token: tokenA, method: "PUT",
+    body: { enabled: true, percent: 5, maxRedemptionPercent: 1 }
+  });
+  assert(veryLowLimit.status === 200, "Empresa configura limite inferior a valor disponível");
+  const overConfiguredLimit = await request("/sales", {
+    token: tokenA, method: "POST",
+    body: { paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+      idempotencyKey: "cashback-limit-bypass-test", customerId, cashbackUsedCents: 34,
+      items: [{ productId: product.data.product.id, quantity: 1 }] }
+  });
+  assert(overConfiguredLimit.status === 409,
+    "Servidor bloqueia R$ 0,34 para compra R$ 20 com teto de 1% (R$ 0,20)");
+  const restoreLimit = await request("/management/cashback", {
+    token: tokenA, method: "PUT",
+    body: { enabled: true, percent: 5, maxRedemptionPercent: 100 }
+  });
+  assert(restoreLimit.status === 200, "Limite pode retornar a 100 por cento");
+  const redeemCashback = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "cashback-redeem-sixty-cents", customerId, cashbackUsedCents: 60,
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(redeemCashback.status === 201 && redeemCashback.data.sale.cashbackUsedCents === 60 &&
+    redeemCashback.data.sale.total === 19.4 && redeemCashback.data.sale.discount === 0.6,
+    "Resgate de 60 centavos reduz corretamente o valor cobrado como desconto");
+  const spentBalance = await request(`/management/customers/${customerId}/cashback`, { token: tokenA });
+  assert(spentBalance.data.availableCents === 137,
+    "Saldo reflete 60 centavos consumidos e 97 centavos ganhos na nova compra");
+  const spendAgain = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "cashback-redeem-sixty-cents", customerId, cashbackUsedCents: 60,
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(spendAgain.status === 200 && spendAgain.data.sale.id === redeemCashback.data.sale.id,
+    "Idempotência impede resgates duplicados");
+  const blockedSourceCancel = await request(`/sales/${linkedCustomerSale.data.sale.id}/cancel`, {
+    token: tokenA, method: "PATCH", body: { reason: "Tentativa com crédito consumido" }
+  });
+  assert(blockedSourceCancel.status === 409, "Venda origem não pode ser cancelada com créditos em uso");
+  const cancelRedeem = await request(`/sales/${redeemCashback.data.sale.id}/cancel`, {
+    token: tokenA, method: "PATCH", body: { reason: "Estorno de venda paga com cashback" }
+  });
+  assert(cancelRedeem.status === 200, "Venda com resgate pode ser cancelada");
+  const returnedBalance = await request(`/management/customers/${customerId}/cashback`, { token: tokenA });
+  assert(returnedBalance.data.availableCents === 100,
+    "Estorno devolve cashback usado e remove crédito da própria venda");
+  const overdrawnCashback = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "cashback-overdraft-test", customerId, cashbackUsedCents: 999,
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(overdrawnCashback.status === 409, "Não pode gastar além do saldo disponível");
+  const wholeCheckoutCashback = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "cashback-whole-purchase-test", customerId, cashbackUsedCents: 2000,
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(wholeCheckoutCashback.status === 400, "Resgate total sem meio de pagamento restante é bloqueado");
+  const cancelCashback = await request(`/sales/${linkedCustomerSale.data.sale.id}/cancel`, { token: tokenA, method: "PATCH", body: { reason: "Teste de estorno de cashback" } });
+  assert(cancelCashback.status === 200, "Cancelamento de venda com cashback");
+  const cashbackAfterCancel = await request(`/management/customers/${customerId}/cashback`, { token: tokenA });
+  assert(cashbackAfterCancel.status === 200 && cashbackAfterCancel.data.availableCents === 0, "Crédito é estornado no cancelamento");
+  const cashbackOff = await request("/management/cashback", { token: tokenA, method: "PUT", body: { enabled: false, percent: 5, maxRedemptionPercent: 100 } });
+  assert(cashbackOff.status === 200 && cashbackOff.data.enabled === false, "Loja pode desativar novos créditos");
+  const invalidFiscalSale = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "fiscal-without-recipient",
+    fiscalDocumentType: "NFE", items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(invalidFiscalSale.status === 400, "NF-e exige nome e CPF/CNPJ antes de finalizar a venda");
+  const invalidDoc = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "fiscal-invalid-model", fiscalDocumentType: "INVALID",
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(invalidDoc.status === 400, "Rejeita modelo de documento desconhecido");
+  const fiscalSale = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "sale-nfce-intent-test", fiscalDocumentType: "NFCE",
+    recipientTaxId: "12345678909",
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(fiscalSale.status === 201 && fiscalSale.data.sale.fiscalDocumentType === "NFCE" &&
+    fiscalSale.data.sale.fiscalStatus === "AWAITING_INTEGRATION" &&
+    fiscalSale.data.sale.recipientTaxId === "12345678909",
+    "Escolha de cupom fiscal registrada sem transmitir documento");
+  const fiscalRepeat = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "sale-nfce-intent-test", fiscalDocumentType: "NFCE",
+    recipientTaxId: "12345678909",
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(fiscalRepeat.status === 200 && fiscalRepeat.data.sale.id === fiscalSale.data.sale.id,
+    "Nova opção fiscal mantém idempotência da venda");
+  const nfceChangedChoice = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "sale-nfce-intent-test", fiscalDocumentType: "NFE",
+    customerName: "Teste", recipientTaxId: "12345678909",
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(nfceChangedChoice.status === 409, "Não reutiliza chave com outro documento fiscal");
+  const manualTerminalSale = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "DEBIT", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "sale-terminal-manual-test",
+    terminalRuleId: cardRule.data.rule.id, manualPaymentConfirmed: true,
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(manualTerminalSale.status === 201 &&
+    manualTerminalSale.data.sale.terminalRuleId === cardRule.data.rule.id &&
+    manualTerminalSale.data.sale.paymentConfirmationMode === "TERMINAL_CONFIRMED_BY_OPERATOR",
+    "Venda registra a maquininha e a confirmação MANUAL, nunca aprovação automática TEF");
+  const invalidOtherTerminal = await request("/sales", { token: tokenB, method: "POST", body: {
+    paymentMethod: "DEBIT", cashSessionId: cashSession.data.session.id,
+    terminalRuleId: cardRule.data.rule.id, idempotencyKey: "invalid-cross-tenant-terminal",
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(invalidOtherTerminal.status === 404,
+    "Maquininha pertencente a outra empresa não pode ser usada");
+  const fiscalAfterPayment = await request(`/sales/${manualTerminalSale.data.sale.id}/fiscal-choice`, {
+    token: tokenA, method: "PATCH", body: {
+      fiscalDocumentType: "NFCE", recipientTaxId: "11222333000181"
+    }
+  });
+  assert(fiscalAfterPayment.status === 200 &&
+    fiscalAfterPayment.data.sale.fiscalDocumentType === "NFCE" &&
+    fiscalAfterPayment.data.sale.fiscalStatus === "AWAITING_INTEGRATION" &&
+    fiscalAfterPayment.data.sale.recipientTaxId === "11222333000181",
+    "Cupom fiscal com CNPJ informado só após venda, sem transmissão");
+
+  const fiscalDocuments = await request("/fiscal/documents", { token: tokenA });
+  const trackedDocument = fiscalDocuments.data.documents.find(doc => doc.saleId === manualTerminalSale.data.sale.id);
+  assert(fiscalDocuments.status === 200 && trackedDocument?.model === "NFCE" &&
+    trackedDocument?.status === "PREPARING" && /^pdv[a-zA-Z0-9]+$/.test(trackedDocument.reference),
+    "Escolha fiscal gera referência persistente, sem emitir documento");
+  const docOtherTenant = await request(`/fiscal/documents/${manualTerminalSale.data.sale.id}`, { token: tokenB });
+  assert(docOtherTenant.status === 404, "Documento fiscal isolado por empresa");
+  const wrongFiscalId = await request(`/sales/${manualTerminalSale.data.sale.id}/fiscal-choice`, {
+    token: tokenB, method: "PATCH", body: { fiscalDocumentType: "NFCE" }
+  });
+  assert(wrongFiscalId.status === 404, "Outra empresa não modifica documento da venda");
+  const fiscalAfterNfe = await request(`/sales/${manualTerminalSale.data.sale.id}/fiscal-choice`, {
+    token: tokenA, method: "PATCH", body: {
+      fiscalDocumentType: "NFE", recipientTaxId: "11222333000181", customerName: "Empresa exemplo"
+    }
+  });
+  assert(fiscalAfterNfe.status === 200 && fiscalAfterNfe.data.sale.fiscalDocumentType === "NFE",
+    "Escolha pós-venda de nota fiscal modelo 55 aceita CNPJ e razão social");
+
+  const nfeDocument = await request(`/fiscal/documents/${manualTerminalSale.data.sale.id}`, { token: tokenA });
+  assert(nfeDocument.status === 200 && nfeDocument.data.document.model === "NFE" &&
+    nfeDocument.data.document.reference === trackedDocument.reference,
+    "Trocar tipo de documento ainda não emitido mantém referência idempotente");
+  const noIssueSale = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "fiscal-then-sale-cancel",
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(noIssueSale.status === 201, "Venda de teste para cancelamento fiscal sem transmissão");
+  const setNoIssueFiscal = await request(`/sales/${noIssueSale.data.sale.id}/fiscal-choice`, {
+    token: tokenA, method: "PATCH", body: { fiscalDocumentType: "NFCE" }
+  });
+  assert(setNoIssueFiscal.status === 200, "Documento fiscal de teste registrado");
+  const undoNoIssueSale = await request(`/sales/${noIssueSale.data.sale.id}/cancel`, {
+    token: tokenA, method: "PATCH", body: { reason: "Venda desfeita durante teste interno" }
+  });
+  assert(undoNoIssueSale.status === 200, "Venda sem emissão fiscal pode ser cancelada");
+  const cancelledFiscalDoc = await request(`/fiscal/documents/${noIssueSale.data.sale.id}`, {
+    token: tokenA
+  });
+  assert(cancelledFiscalDoc.status === 200 && cancelledFiscalDoc.data.document.status === "CANCELLED_UNSENT",
+    "Cancelamento da venda retira documento não emitido da fila");
   const sale = await request("/sales", { token: tokenA, method: "POST", body: {
     paymentMethod: "PIX", cashSessionId: cashSession.data.session.id, idempotencyKey: "sale-pix-finance-test",
     items: [{ productId: product.data.product.id, quantity: 1 }]
   } });
+  assert(sale.status === 201 && sale.data.sale.fiscalDocumentType === "NONE" &&
+    sale.data.sale.fiscalStatus === "NOT_REQUESTED", "Venda sem documento permanece não fiscal");
   assert(sale.status === 201 && sale.data.sale.total === 20 && sale.data.sale.items[0].costAtSale > 0,
     "Venda Pix guarda custo histórico para DRE");
+  const preview = await request(`/fiscal/sales/${sale.data.sale.id}/preview`, { token: tokenA });
+  assert(preview.status === 200 && preview.data.documentType === "NON_FISCAL_PREVIEW" &&
+    preview.data.fiscalEmissionEnabled === false && preview.data.receiptWidth === 58 &&
+    preview.data.sale.total === 20, "Prévia não fiscal usa dados da venda sem emitir nota");
+  const simulation = await request("/fiscal/nfe/simulate", { token: tokenA, method: "POST", body: {
+    saleId: sale.data.sale.id,
+    recipient: {
+      name: "Consumidor de teste", taxId: "12345678909", street: "Rua Teste", number: "10",
+      district: "Centro", city: "São Paulo", state: "SP", postalCode: "01001000", cityIbgeCode: "3550308"
+    }
+  } });
+  assert(simulation.status === 200 && simulation.data.documentType === "NFE_55_DRAFT" &&
+    simulation.data.mode === "LOCAL_MOCK" && simulation.data.canTransmit === false,
+    "Simulação NF-e nunca transmite nem se apresenta como nota fiscal");
+  const foreignSimulation = await request("/fiscal/nfe/simulate", { token: tokenB, method: "POST", body: {
+    saleId: sale.data.sale.id, recipient: { name: "Teste", taxId: "12345678909" }
+  } });
+  assert(foreignSimulation.status === 404, "Não simula venda de outra empresa");
+  const previewOtherTenant = await request(`/fiscal/sales/${sale.data.sale.id}/preview`, { token: tokenB });
+  assert(previewOtherTenant.status === 404, "Não expõe comprovantes entre empresas");
+
   const pixBank = await request("/finance-ops/transactions/import", { token: tokenA, method: "POST", body: {
     bankAccountId: idBank, transactions: [{ date: new Date().toISOString().slice(0,10), description: "Pix recebido", amount: 20, externalId: "PIX-EXTRATO-001" }]
   } });

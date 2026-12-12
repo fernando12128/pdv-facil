@@ -1,0 +1,3 @@
+ALTER TABLE "ProductSale" ADD COLUMN "fiscalDocumentType" TEXT NOT NULL DEFAULT 'NONE';
+ALTER TABLE "ProductSale" ADD COLUMN "fiscalStatus" TEXT NOT NULL DEFAULT 'NOT_REQUESTED';
+ALTER TABLE "ProductSale" ADD COLUMN "recipientTaxId" TEXT;

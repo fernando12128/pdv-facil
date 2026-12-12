@@ -1,0 +1,1 @@
+ALTER TABLE "Market" ADD COLUMN "cashbackMaxRedemptionBps" INTEGER NOT NULL DEFAULT 10000;

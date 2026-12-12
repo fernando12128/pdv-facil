@@ -52,6 +52,10 @@ model Market {
   email     String
   phone     String?
   address   String?
+  cardFeeEstimatesEnabled Boolean @default(true)
+  cashbackEnabled Boolean @default(false)
+  cashbackRateBps Int @default(0)
+  cashbackMaxRedemptionBps Int @default(10000)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -78,6 +82,10 @@ model Market {
   recurringRules RecurringRule[]
   financeAuditLogs FinanceAuditLog[]
   cardFeeRules CardFeeRule[]
+  fiscalSettings FiscalSettings?
+  fiscalDocuments FiscalDocument[]
+  cashbackCredits CashbackCredit[]
+  cashbackUsages CashbackUsage[]
 }
 
 enum UserRole {
@@ -96,6 +104,12 @@ model Product {
   barcode  String?
   category String?
   brand    String?
+  ncm      String?
+  cest     String?
+  cfop     String?
+  fiscalUnit String? @default("UN")
+  originCode String? @default("0")
+  taxSituation String?
 
   isActive Boolean @default(true)
 
@@ -112,6 +126,7 @@ model Product {
   description     String?
   imageUrl        String?
   isFeatured      Boolean @default(false)
+  isPdvFavorite   Boolean @default(false)
   allowPickup     Boolean @default(true)
   allowDelivery   Boolean @default(true)
 
@@ -132,7 +147,15 @@ model ProductSale {
   userId        String
   cashSessionId String?
   customerName  String?
+  customerId String?
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  fiscalDocumentType String @default("NONE")
+  fiscalStatus String @default("NOT_REQUESTED")
+  recipientTaxId String?
   paymentMethod String
+  terminalRuleId String?
+  terminalProviderName String?
+  paymentConfirmationMode String @default("LEGACY_UNVERIFIED")
   discount      Float      @default(0)
   subtotal      Float
   total         Float
@@ -147,12 +170,18 @@ model ProductSale {
   market      Market       @relation(fields: [marketId], references: [id])
   cashSession CashSession? @relation(fields: [cashSessionId], references: [id])
   bankSettlement BankTransactionSale?
+  fiscalDocument FiscalDocument?
+  cashbackCredit CashbackCredit?
+  cashbackUsages CashbackUsage[]
+  cashbackUsedCents Int @default(0)
   items       SaleItem[]
 
   @@index([marketId])
   @@index([cashSessionId])
   @@index([createdAt])
   @@unique([marketId, idempotencyKey])
+  @@index([customerId])
+  @@index([terminalRuleId])
 }
 
 model SaleItem {
@@ -293,6 +322,9 @@ model Customer {
   updatedAt DateTime @updatedAt
 
   market Market @relation(fields: [marketId], references: [id])
+  sales ProductSale[]
+  cashbackCredits CashbackCredit[]
+  cashbackUsages CashbackUsage[]
 
   @@index([marketId])
 }
@@ -525,10 +557,12 @@ model CardFeeRule {
   feeBps Int
   settlementDays Int @default(1)
   active Boolean @default(true)
+  isDefault Boolean @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   market Market @relation(fields: [marketId], references: [id])
-  @@unique([marketId, paymentMethod])
+  @@unique([marketId, paymentMethod, providerName])
+  @@index([marketId, paymentMethod, active])
 }
 
 model BankTransactionSale {
@@ -541,4 +575,99 @@ model BankTransactionSale {
   bankTransaction BankTransaction @relation(fields: [bankTransactionId], references: [id], onDelete: Restrict)
   sale ProductSale @relation(fields: [saleId], references: [id], onDelete: Restrict)
   @@index([marketId, createdAt])
+}
+
+model FiscalSettings {
+  id String @id @default(uuid())
+  marketId String @unique
+  legalName String?
+  tradeName String?
+  cnpj String?
+  stateRegistration String?
+  taxRegime String?
+  stateCode String?
+  cityName String?
+  cityIbgeCode String?
+  postalCode String?
+  street String?
+  streetNumber String?
+  district String?
+  complementaryAddress String?
+  fiscalProvider String @default("FOCUS_NFE")
+  environment String @default("HOMOLOGATION")
+  issuanceEnabled Boolean @default(false)
+  receiptWidth Int @default(80)
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+
+  market Market @relation(fields: [marketId], references: [id], onDelete: Cascade)
+}
+
+/**
+ * Documento fiscal a emitir/consultar. O registro local não constitui emissão.
+ * Referência determinística por venda, isolada pelo mercado.
+ */
+model FiscalDocument {
+  id String @id @default(uuid())
+  marketId String
+  saleId String @unique
+  reference String @unique
+  model String
+  provider String @default("FOCUS_NFE")
+  environment String @default("HOMOLOGATION")
+  status String @default("PREPARING")
+  providerStatus String?
+  accessKey String?
+  xmlPath String?
+  printPath String?
+  lastError String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  market Market @relation(fields: [marketId], references: [id], onDelete: Cascade)
+  sale ProductSale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  @@index([marketId, status])
+}
+
+/** Crédito de fidelidade concedido uma vez por venda concluída. Não é saldo sacável. */
+model CashbackCredit {
+  id String @id @default(uuid())
+  marketId String
+  customerId String
+  saleId String @unique
+  amountCents Int
+  redeemedCents Int @default(0)
+  usages CashbackUsage[]
+  rateBps Int
+  status String @default("EARNED")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  market Market @relation(fields: [marketId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  sale ProductSale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  @@index([marketId, customerId, status])
+}
+
+/** Consumo de crédito em nova venda; reversível sem apagar a trilha contábil. */
+model CashbackUsage {
+  id String @id @default(uuid())
+  marketId String
+  customerId String
+  saleId String
+  creditId String
+  amountCents Int
+  status String @default("APPLIED")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  market Market @relation(fields: [marketId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  sale ProductSale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  credit CashbackCredit @relation(fields: [creditId], references: [id], onDelete: Cascade)
+
+  @@unique([saleId, creditId])
+  @@index([marketId, customerId, status])
 }

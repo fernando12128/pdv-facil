@@ -83,6 +83,15 @@ managementRoutes.post("/customers", async (req: AuthenticatedRequest, res) => {
 managementRoutes.delete(
   "/customers/:id",
   async (req: AuthenticatedRequest, res) => {
+    // Não apague créditos e trilha financeira por exclusão acidental do cadastro.
+    const credits = await prisma.cashbackCredit.count({
+      where: { customerId: req.params.id, marketId: marketId(req) }
+    });
+    if (credits > 0) {
+      return res.status(409).json({
+        message: "Cliente possui histórico de cashback. Mantenha o cadastro para preservar os créditos e a auditoria."
+      });
+    }
     const result = await prisma.customer.deleteMany({
       where: { id: req.params.id, marketId: marketId(req) },
     });
@@ -227,6 +236,58 @@ managementRoutes.patch(
     return res.json({ paymentSetting });
   }
 );
+
+// Programa privado da loja: apenas OWNER/MANAGER configuram; não é crédito da Nota Fiscal Paulista.
+managementRoutes.get("/cashback", async (req: AuthenticatedRequest, res) => {
+  const market = await prisma.market.findUnique({
+    where: { id: marketId(req) },
+    select: { cashbackEnabled: true, cashbackRateBps: true, cashbackMaxRedemptionBps: true }
+  });
+  if (!market) return res.status(404).json({ message: "Empresa não encontrada." });
+  return res.json({ enabled: market.cashbackEnabled, percent: market.cashbackRateBps / 100, maxRedemptionPercent: market.cashbackMaxRedemptionBps / 100 });
+});
+managementRoutes.put("/cashback", async (req: AuthenticatedRequest, res) => {
+  if (!req.user || !["OWNER", "MANAGER"].includes(req.user.role)) {
+    return res.status(403).json({ message: "Sem permissão para alterar o cashback." });
+  }
+  const { enabled, percent, maxRedemptionPercent } = req.body || {};
+  if (typeof enabled !== "boolean" || typeof percent !== "number" ||
+      !Number.isFinite(percent) || percent < 0 || percent > 100 ||
+      !Number.isInteger(Math.round(percent * 100)) ||
+      Math.abs(percent * 100 - Math.round(percent * 100)) > 0.000001) {
+    return res.status(400).json({ message: "Informe ativação e percentual de cashback entre 0 e 100." });
+  }
+  if (typeof maxRedemptionPercent !== "number" || !Number.isFinite(maxRedemptionPercent) ||
+      maxRedemptionPercent < 0 || maxRedemptionPercent > 100 ||
+      Math.abs(maxRedemptionPercent * 100 - Math.round(maxRedemptionPercent * 100)) > 0.000001) {
+    return res.status(400).json({ message: "O limite de utilização deve estar entre 0% e 100%, com até duas casas decimais." });
+  }
+  const market = await prisma.market.update({
+    where: { id: marketId(req) },
+    data: { cashbackEnabled: enabled, cashbackRateBps: Math.round(percent * 100), cashbackMaxRedemptionBps: Math.round(maxRedemptionPercent * 100) },
+    select: { cashbackEnabled: true, cashbackRateBps: true, cashbackMaxRedemptionBps: true }
+  });
+  return res.json({ enabled: market.cashbackEnabled, percent: market.cashbackRateBps / 100, maxRedemptionPercent: market.cashbackMaxRedemptionBps / 100 });
+});
+managementRoutes.get("/customers/:id/cashback", async (req: AuthenticatedRequest, res) => {
+  const customer = await prisma.customer.findFirst({
+    where: { id: req.params.id, marketId: marketId(req) },
+    select: { id: true, name: true }
+  });
+  if (!customer) return res.status(404).json({ message: "Cliente não encontrado nesta empresa." });
+  const summary = await prisma.cashbackCredit.aggregate({
+    where: { customerId: customer.id, marketId: marketId(req), status: "EARNED" },
+    _sum: { amountCents: true, redeemedCents: true }
+  });
+  const earnedCents = summary._sum.amountCents || 0;
+  const redeemedCents = summary._sum.redeemedCents || 0;
+  return res.json({
+    customerId: customer.id,
+    earnedCents, redeemedCents,
+    availableCents: Math.max(0, earnedCents - redeemedCents),
+    notice: "Créditos da loja podem ser usados como desconto parcial no próximo pagamento. Não equivalem à Nota Fiscal Paulista."
+  });
+});
 
 managementRoutes.get("/market", async (req: AuthenticatedRequest, res) => {
   const market = await prisma.market.findUnique({

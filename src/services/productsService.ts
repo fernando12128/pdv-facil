@@ -9,6 +9,12 @@ export type Product = {
   barcode?: string | null;
   category?: string | null;
   brand?: string | null;
+  ncm?: string | null;
+  cest?: string | null;
+  cfop?: string | null;
+  fiscalUnit?: string | null;
+  originCode?: string | null;
+  taxSituation?: string | null;
 
   isActive: boolean;
 
@@ -25,6 +31,7 @@ export type Product = {
   description?: string | null;
   imageUrl?: string | null;
   isFeatured: boolean;
+  isPdvFavorite?: boolean;
   allowPickup: boolean;
   allowDelivery: boolean;
 
@@ -38,6 +45,12 @@ export type CreateProductData = {
   barcode?: string;
   category?: string;
   brand?: string;
+  ncm?: string;
+  cest?: string;
+  cfop?: string;
+  fiscalUnit?: string;
+  originCode?: string;
+  taxSituation?: string;
 
   isActive: boolean;
 
@@ -90,6 +103,12 @@ export function updateProductRequest(id: string, data: CreateProductData) {
     method: "PUT",
     token: getToken(),
     body: data,
+  });
+}
+
+export function setPdvProductFavoriteRequest(id: string, isFavorite: boolean) {
+  return apiRequest<ProductResponse>(`/products/${encodeURIComponent(id)}/pdv-favorite`, {
+    method: "PATCH", token: getToken(), body: { isFavorite }
   });
 }
 
