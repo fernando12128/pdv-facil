@@ -87,8 +87,10 @@ export default function SettingsPage({ onLogout, onNavigate }: Props) {
               <input id="cashback-redemption-limit" type="number" min={0} max={100} step="0.01"
                 value={cashback.maxRedemptionPercent}
                 onChange={event => setCashback(old => ({ ...old, maxRedemptionPercent: Number(event.target.value) }))} />
-              <small>Exemplo: 33% permite usar até R$ 33,00 de um saldo de R$ 100,00 nesta compra.
-                O limite é sobre o saldo, não sobre o preço da compra.</small>
+              <small>O limite incide sobre o valor da compra, não sobre o saldo acumulado.
+                Exemplo: compra de R$ 30,00 com limite de 33% permite usar até R$ 9,90,
+                desde que o cliente tenha esse saldo. Para permitir R$ 10,00 nessa compra,
+                configure pelo menos 33,34%.</small>
             </div>
             <p style={{ fontSize: 12, color: "var(--muted-foreground)", margin: 0 }}>
               O crédito é concedido apenas em vendas concluídas vinculadas a cliente cadastrado,
