@@ -348,9 +348,11 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
           select: { cashbackMaxRedemptionBps: true }
         });
         if (!rules) throw new HttpError(404, "Estabelecimento não encontrado.");
-        const maximumAllowed = Math.floor(available * rules.cashbackMaxRedemptionBps / 10000);
+        // O percentual de resgate incide sobre a COMPRA antes do cashback,
+        // nunca sobre o saldo acumulado. O saldo é apenas outro teto absoluto.
+        const maximumAllowed = Math.floor(beforeCashbackCents * rules.cashbackMaxRedemptionBps / 10000);
         if (cashbackUsedCents > maximumAllowed) {
-          throw new HttpError(409, `O cashback excede o limite de ${(rules.cashbackMaxRedemptionBps / 100).toLocaleString("pt-BR")}% do saldo disponível nesta compra.`);
+          throw new HttpError(409, `O cashback excede o limite de ${(rules.cashbackMaxRedemptionBps / 100).toLocaleString("pt-BR")}% do valor desta compra.`);
         }
         if (available < cashbackUsedCents) {
           throw new HttpError(409, "Saldo de cashback insuficiente ou alterado. Consulte o saldo novamente.");
