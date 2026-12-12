@@ -468,14 +468,34 @@ try {
     body: { enabled: true, percent: 5, maxRedemptionPercent: 33 }
   });
   assert(thirtyThreeLimit.status === 200 && thirtyThreeLimit.data.maxRedemptionPercent === 33,
-    "Empresa configura 33 por cento do saldo como teto de cashback por compra");
+    "Empresa configura teto de 33 por cento DO VALOR DA COMPRA");
+  // Uma compra de R$ 20 permite até R$ 6,60 pelo percentual. O cliente
+  // possui R$ 1,00 de saldo; por isso é válido gastar R$ 0,34, acima de 33% do saldo.
+  const purchaseBasedLimit = await request("/sales", {
+    token: tokenA, method: "POST",
+    body: { paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+      idempotencyKey: "cashback-limit-purchase-33pct", customerId, cashbackUsedCents: 34,
+      items: [{ productId: product.data.product.id, quantity: 1 }] }
+  });
+  assert(purchaseBasedLimit.status === 201 && purchaseBasedLimit.data.sale.total === 19.66,
+    "Percentual limita valor da compra, não percentual de créditos acumulados");
+  const undoPurchaseBased = await request(`/sales/${purchaseBasedLimit.data.sale.id}/cancel`, {
+    token: tokenA, method: "PATCH", body: { reason: "Homologação do limite sobre o valor da compra" }
+  });
+  assert(undoPurchaseBased.status === 200, "Cancelar teste devolve cashback consumido");
+  const veryLowLimit = await request("/management/cashback", {
+    token: tokenA, method: "PUT",
+    body: { enabled: true, percent: 5, maxRedemptionPercent: 1 }
+  });
+  assert(veryLowLimit.status === 200, "Empresa configura limite inferior a valor disponível");
   const overConfiguredLimit = await request("/sales", {
     token: tokenA, method: "POST",
     body: { paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
       idempotencyKey: "cashback-limit-bypass-test", customerId, cashbackUsedCents: 34,
       items: [{ productId: product.data.product.id, quantity: 1 }] }
   });
-  assert(overConfiguredLimit.status === 409, "Servidor bloqueia uso de 34 centavos de saldo 100 com limite de 33 por cento");
+  assert(overConfiguredLimit.status === 409,
+    "Servidor bloqueia R$ 0,34 para compra R$ 20 com teto de 1% (R$ 0,20)");
   const restoreLimit = await request("/management/cashback", {
     token: tokenA, method: "PUT",
     body: { enabled: true, percent: 5, maxRedemptionPercent: 100 }
