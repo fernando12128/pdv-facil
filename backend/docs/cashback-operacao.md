@@ -13,11 +13,14 @@
 ## Limite máximo de uso definido pelo estabelecimento (11/12/2026)
 - O administrador configura **duas porcentagens independentes**:
   1. **Acúmulo**: quanto a compra gera em cashback (% sobre o valor pago).
-  2. **Resgate por compra**: quanto do **saldo disponível** pode ser usado em uma única nova venda.
-- Exemplo: saldo R$ 100,00 e teto de 33% → até R$ 33,00 de cashback resgatável nesta venda; o restante do saldo continua associado ao cliente.
+  2. **Resgate por compra**: quanto do **valor da compra, após descontos comuns e antes do cashback**, pode ser abatido com créditos.
+- O cliente pode gastar até o menor valor entre saldo disponível, teto percentual da compra e total da compra menos R$ 0,01.
+- Exemplo: saldo R$ 10,00, compra R$ 30,00 e teto 33% → pode utilizar até R$ 9,90. Com teto 33,34% (ou maior), pode utilizar os R$ 10,00, pagando R$ 20,00.
+- Exemplo: saldo R$ 100,00, compra R$ 30,00 e teto 33% → pode utilizar até R$ 9,90; o saldo restante continua com o cliente.
 - Também permanece o limite de R$ 0,01 mínimo de pagamento externo, independentemente do percentual. O cálculo arredonda o teto **para baixo ao centavo**, para nunca exceder a porcentagem.
 - Um limite de 0% bloqueia resgates, mas não precisa desligar acúmulo. Empresas já cadastradas começam com teto de 100%, para preservar o comportamento anterior até a loja alterar as regras.
 - O servidor consulta a configuração do estabelecimento na mesma transação que valida e consome saldo; alterar o percentual não apaga créditos históricos.
+- O percentual NÃO incide sobre os créditos acumulados; o saldo é um teto absoluto adicional.
 
 ## Resgate de créditos (11/12/2026)
 - Na etapa **Cliente da loja?**, depois de selecionar um cadastro com saldo, o operador encontra o total disponível, o botão **Usar máximo** e um campo para resgate parcial.
