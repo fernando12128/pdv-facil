@@ -175,8 +175,14 @@ export default function PDVPage({ onNavigate }: Props) {
   const subtotal = cart.reduce((sum, item) => sum + item.product.salePrice * item.quantity, 0);
   const validDiscount = Math.max(0, Number(discount) || 0);
   const total = Math.max(0, subtotal - validDiscount);
-  const cappedBalanceCents = Math.floor(Math.max(0, customerBalanceCents || 0) * cashbackSettings.maxRedemptionPercent / 100);
-  const maxCashbackCents = Math.min(Math.max(0, Math.round(total * 100) - 1), cappedBalanceCents);
+  // O teto percentual vale sobre o valor da COMPRA, e o saldo limita quanto
+  // efetivamente pode ser gasto. Ex.: compra R$ 30 a 33% permite R$ 9,90.
+  const purchaseLimitCents = Math.floor(Math.round(total * 100) * cashbackSettings.maxRedemptionPercent / 100);
+  const maxCashbackCents = Math.min(
+    Math.max(0, Math.round(total * 100) - 1),
+    Math.max(0, customerBalanceCents || 0),
+    purchaseLimitCents
+  );
   const payableTotal = Math.max(0, total - cashbackUsedCents / 100);
   const discountExceedsSubtotal = validDiscount > subtotal;
   const registeredDocument = selectedCustomer?.document?.replace(/\D/g, "") || "";
@@ -830,7 +836,7 @@ export default function PDVPage({ onNavigate }: Props) {
 
             {selectedCustomer && <div className="pdv-loyalty-preview">
               <strong>Cashback disponível: {customerBalanceCents === null ? "Consultando..." : customerBalanceCents < 0 ? "Indisponível" : brl(customerBalanceCents / 100)}</strong>
-              <small>Limite nesta compra: {cashbackSettings.maxRedemptionPercent.toLocaleString("pt-BR")}% do saldo ({brl(Math.max(0, maxCashbackCents) / 100)})</small>
+              <small>Limite nesta compra: {cashbackSettings.maxRedemptionPercent.toLocaleString("pt-BR")}% do valor da compra · Pode usar {brl(maxCashbackCents / 100)}</small>
               <div className="pdv-loyalty-controls">
                 <button type="button" disabled={!maxCashbackCents}
                   onClick={() => { setCashbackUsedCents(maxCashbackCents); setCashbackInput((maxCashbackCents / 100).toFixed(2).replace(".", ",")); }}>
