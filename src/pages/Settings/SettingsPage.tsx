@@ -13,7 +13,7 @@ export default function SettingsPage({ onLogout, onNavigate }: Props) {
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
-  const [cashback, setCashback] = useState({ enabled: false, percent: 0, maxRedemptionPercent: 100 });
+  const [cashback, setCashback] = useState({ enabled: false, percent: 0, maxRedemptionPercent: 100, expirationDays: null as number | null });
   const [cashbackSaving, setCashbackSaving] = useState(false);
   const [cashbackFeedback, setCashbackFeedback] = useState("");
 
@@ -41,6 +41,12 @@ export default function SettingsPage({ onLogout, onNavigate }: Props) {
   }
 
   async function saveCashback() {
+    if (cashback.expirationDays !== null &&
+        (!Number.isSafeInteger(cashback.expirationDays) ||
+          cashback.expirationDays < 1 || cashback.expirationDays > 3650)) {
+      setError("Informe validade entre 1 e 3650 dias ou desative o vencimento.");
+      return;
+    }
     setCashbackSaving(true); setCashbackFeedback(""); setError("");
     try {
       const saved = await managementService.cashback.save(cashback);
@@ -91,6 +97,26 @@ export default function SettingsPage({ onLogout, onNavigate }: Props) {
                 Exemplo: compra de R$ 30,00 com limite de 33% permite usar até R$ 9,90,
                 desde que o cliente tenha esse saldo. Para permitir R$ 10,00 nessa compra,
                 configure pelo menos 33,34%.</small>
+            </div>
+            <div className="field">
+              <label className="checkbox-row" htmlFor="cashback-expiration-toggle">
+                <input id="cashback-expiration-toggle" type="checkbox"
+                  checked={cashback.expirationDays !== null}
+                  onChange={event => setCashback(old => ({
+                    ...old, expirationDays: event.target.checked ? 30 : null
+                  }))} />
+                <strong>Definir validade para novos créditos</strong>
+              </label>
+              {cashback.expirationDays !== null && <>
+                <label htmlFor="cashback-expiration-days">Créditos vencem após (dias)</label>
+                <input id="cashback-expiration-days" type="number" min={1} max={3650} step={1}
+                  value={cashback.expirationDays}
+                  onChange={event => setCashback(old => ({
+                    ...old, expirationDays: Number(event.target.value)
+                  }))} />
+              </>}
+              <small>Opcional. Desligado = cashback sem vencimento. O prazo começa quando o
+                crédito é gerado e não altera créditos já concedidos.</small>
             </div>
             <p style={{ fontSize: 12, color: "var(--muted-foreground)", margin: 0 }}>
               O crédito é concedido apenas em vendas concluídas vinculadas a cliente cadastrado,
