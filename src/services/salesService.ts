@@ -16,8 +16,16 @@ export type Sale = {
   userId: string;
   cashSessionId?: string | null;
   customerName?: string | null;
+  customerId?: string | null;
+  fiscalDocumentType: "NONE" | "NFCE" | "NFE";
+  fiscalStatus: "NOT_REQUESTED" | "AWAITING_INTEGRATION" | string;
+  recipientTaxId?: string | null;
   paymentMethod: string;
+  terminalRuleId?: string | null;
+  terminalProviderName?: string | null;
+  paymentConfirmationMode?: string;
   discount: number;
+  cashbackUsedCents?: number;
   subtotal: number;
   total: number;
   status: "COMPLETED" | "CANCELLED";
@@ -30,7 +38,13 @@ export type CreateSaleData = {
   cashSessionId: string;
   idempotencyKey: string;
   customerName?: string;
+  customerId?: string;
+  fiscalDocumentType?: "NONE" | "NFCE" | "NFE";
+  recipientTaxId?: string;
   paymentMethod: string;
+  terminalRuleId?: string;
+  manualPaymentConfirmed?: boolean;
+  cashbackUsedCents?: number;
   discount: number;
   items: {
     productId: string;
@@ -63,6 +77,15 @@ export function createSaleRequest(data: CreateSaleData) {
     token: getToken(),
     headers: { "Idempotency-Key": data.idempotencyKey },
     body: data,
+  });
+}
+
+export function setSaleFiscalChoiceRequest(id: string, data: {
+  fiscalDocumentType: "NONE" | "NFCE" | "NFE";
+  customerName?: string; recipientTaxId?: string;
+}) {
+  return apiRequest<SaleResponse>(`/sales/${encodeURIComponent(id)}/fiscal-choice`, {
+    method: "PATCH", token: getToken(), body: data
   });
 }
 
