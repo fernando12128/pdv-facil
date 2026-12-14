@@ -342,8 +342,15 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
           marketId: req.user!.marketId, customerId: customer!.id, status: "EARNED",
           OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }]
         },
-        orderBy: [{ expiresAt: "asc" }, { createdAt: "asc" }, { id: "asc" }]
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }]
       }) : [];
+      // Prioridade para créditos que vencem primeiro; sem vencimento vai por último.
+      // SQLite ordena NULL antes de datas em ASC, então a ordem é explícita.
+      credits.sort((a, b) =>
+        (a.expiresAt?.getTime() ?? Number.POSITIVE_INFINITY) -
+          (b.expiresAt?.getTime() ?? Number.POSITIVE_INFINITY) ||
+        a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id)
+      );
       if (cashbackUsedCents > 0) {
         const available = credits.reduce((sum, c) => sum + c.amountCents - c.redeemedCents, 0);
         const rules = await tx.market.findUnique({
