@@ -10,6 +10,15 @@
 - O operador pode visualizar saldo de cashback do cliente no passo de identificação e o valor estimado a ganhar.
 - O registro de saldo é histórico de fidelidade e **não equivale a pagamento ou a créditos governamentais da Nota Fiscal Paulista**.
 
+## Validade opcional de cashback (14/12/2026)
+- Em **Configurações → Cashback da loja**, a empresa ativa **Definir validade para novos créditos** e seleciona um prazo de **1 a 3650 dias**. A opção é desligada por padrão.
+- Cada crédito recebe `expiresAt` quando é gerado. O vencimento ocorre após o número de dias configurado, contados a partir do momento da concessão (períodos de 24 horas).
+- Mudanças na configuração **não alteram retroativamente** os créditos existentes. Sem prazo configurado, novos créditos têm `expiresAt = null` e não vencem.
+- Crédito vencido permanece no histórico para auditoria, mas é excluído do saldo utilizável. O backend bloqueia resgates de créditos expirados, inclusive quando a API é chamada diretamente.
+- O saldo do cliente informa `availableCents`, `expiredCents` e `nextExpirationAt`, e o caixa apresenta a data do próximo vencimento.
+- No resgate, primeiro são consumidos os créditos com vencimento mais próximo; créditos sem vencimento são consumidos por último.
+- Testes cobrem habilitação/desabilitação, prazo inválido, crédito gerado com data, não retroatividade e tentativa de gastar crédito vencido.
+
 ## Limite máximo de uso definido pelo estabelecimento (11/12/2026)
 - O administrador configura **duas porcentagens independentes**:
   1. **Acúmulo**: quanto a compra gera em cashback (% sobre o valor pago).
