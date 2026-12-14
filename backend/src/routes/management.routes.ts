@@ -262,12 +262,12 @@ managementRoutes.put("/cashback", async (req: AuthenticatedRequest, res) => {
       Math.abs(maxRedemptionPercent * 100 - Math.round(maxRedemptionPercent * 100)) > 0.000001) {
     return res.status(400).json({ message: "O limite de utilização deve estar entre 0% e 100%, com até duas casas decimais." });
   }
-  if (expirationDays !== null && (!Number.isSafeInteger(expirationDays) || expirationDays < 1 || expirationDays > 3650)) {
+  if (expirationDays !== undefined && expirationDays !== null && (!Number.isSafeInteger(expirationDays) || expirationDays < 1 || expirationDays > 3650)) {
     return res.status(400).json({ message: "A validade deve estar desligada ou ser entre 1 e 3650 dias inteiros." });
   }
   const market = await prisma.market.update({
     where: { id: marketId(req) },
-    data: { cashbackEnabled: enabled, cashbackRateBps: Math.round(percent * 100), cashbackMaxRedemptionBps: Math.round(maxRedemptionPercent * 100), cashbackExpirationDays: expirationDays },
+    data: { cashbackEnabled: enabled, cashbackRateBps: Math.round(percent * 100), cashbackMaxRedemptionBps: Math.round(maxRedemptionPercent * 100), ...(expirationDays !== undefined ? { cashbackExpirationDays: expirationDays } : {}) },
     select: { cashbackEnabled: true, cashbackRateBps: true, cashbackMaxRedemptionBps: true, cashbackExpirationDays: true }
   });
   return res.json({ enabled: market.cashbackEnabled, percent: market.cashbackRateBps / 100, maxRedemptionPercent: market.cashbackMaxRedemptionBps / 100, expirationDays: market.cashbackExpirationDays });
