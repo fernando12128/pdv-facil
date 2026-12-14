@@ -98,15 +98,15 @@ export default function SettingsPage({ onLogout, onNavigate }: Props) {
                 desde que o cliente tenha esse saldo. Para permitir R$ 10,00 nessa compra,
                 configure pelo menos 33,34%.</small>
             </div>
+            <label className="checkbox-row" htmlFor="cashback-expiration-toggle">
+              <input id="cashback-expiration-toggle" type="checkbox"
+                checked={cashback.expirationDays !== null}
+                onChange={event => setCashback(old => ({
+                  ...old, expirationDays: event.target.checked ? 30 : null
+                }))} />
+              <strong>Definir validade para novos créditos</strong>
+            </label>
             <div className="field">
-              <label className="checkbox-row" htmlFor="cashback-expiration-toggle">
-                <input id="cashback-expiration-toggle" type="checkbox"
-                  checked={cashback.expirationDays !== null}
-                  onChange={event => setCashback(old => ({
-                    ...old, expirationDays: event.target.checked ? 30 : null
-                  }))} />
-                <strong>Definir validade para novos créditos</strong>
-              </label>
               {cashback.expirationDays !== null && <>
                 <label htmlFor="cashback-expiration-days">Créditos vencem após (dias)</label>
                 <input id="cashback-expiration-days" type="number" min={1} max={3650} step={1}
