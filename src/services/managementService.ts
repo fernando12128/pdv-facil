@@ -80,11 +80,11 @@ export const managementService = {
       }),
   },
   cashback: {
-    get: () => apiRequest<{ enabled: boolean; percent: number; maxRedemptionPercent: number }>("/management/cashback", { token: token() }),
-    save: (data: { enabled: boolean; percent: number; maxRedemptionPercent: number }) =>
-      apiRequest<{ enabled: boolean; percent: number; maxRedemptionPercent: number }>("/management/cashback", { method: "PUT", body: data, token: token() }),
+    get: () => apiRequest<{ enabled: boolean; percent: number; maxRedemptionPercent: number; expirationDays: number | null }>("/management/cashback", { token: token() }),
+    save: (data: { enabled: boolean; percent: number; maxRedemptionPercent: number; expirationDays: number | null }) =>
+      apiRequest<{ enabled: boolean; percent: number; maxRedemptionPercent: number; expirationDays: number | null }>("/management/cashback", { method: "PUT", body: data, token: token() }),
     customerBalance: (id: string) =>
-      apiRequest<{ customerId: string; availableCents: number; warning: string }>(
+      apiRequest<{ customerId: string; availableCents: number; expiredCents: number; nextExpirationAt: string | null; notice: string }>(
         `/management/customers/${encodeURIComponent(id)}/cashback`, { token: token() }
       ),
   },
