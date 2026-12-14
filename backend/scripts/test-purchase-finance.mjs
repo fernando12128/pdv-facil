@@ -546,6 +546,52 @@ try {
   assert(cancelCashback.status === 200, "Cancelamento de venda com cashback");
   const cashbackAfterCancel = await request(`/management/customers/${customerId}/cashback`, { token: tokenA });
   assert(cashbackAfterCancel.status === 200 && cashbackAfterCancel.data.availableCents === 0, "Crédito é estornado no cancelamento");
+  const invalidExpiry = await request("/management/cashback", {
+    token: tokenA, method: "PUT",
+    body: { enabled: true, percent: 5, maxRedemptionPercent: 100, expirationDays: 0 }
+  });
+  assert(invalidExpiry.status === 400, "Não aceita prazo de validade igual a zero");
+  const expirationPolicy = await request("/management/cashback", {
+    token: tokenA, method: "PUT",
+    body: { enabled: true, percent: 5, maxRedemptionPercent: 100, expirationDays: 30 }
+  });
+  assert(expirationPolicy.status === 200 && expirationPolicy.data.expirationDays === 30,
+    "Proprietário configura validade opcional de trinta dias");
+  const saleBeforeExpiry = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "cashback-credit-with-expiration", customerId,
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(saleBeforeExpiry.status === 201, "Venda de teste emite cashback com validade");
+  const inspectDb = new Database(dbPath);
+  const creditWithExpiry = inspectDb.prepare('SELECT "expiresAt","amountCents" FROM "CashbackCredit" WHERE "saleId"=?')
+    .get(saleBeforeExpiry.data.sale.id);
+  assert(creditWithExpiry?.expiresAt && new Date(creditWithExpiry.expiresAt).getTime() > Date.now(),
+    "Crédito guarda data futura de expiração individual");
+  const beforeExpiryBalance = await request(`/management/customers/${customerId}/cashback`, { token: tokenA });
+  assert(beforeExpiryBalance.data.availableCents === 100 && beforeExpiryBalance.data.nextExpirationAt,
+    "Saldo considera crédito não vencido e mostra o próximo vencimento");
+  const noExpiryPolicy = await request("/management/cashback", { token: tokenA, method: "PUT",
+    body: { enabled: true, percent: 5, maxRedemptionPercent: 100, expirationDays: null }
+  });
+  assert(noExpiryPolicy.status === 200 && noExpiryPolicy.data.expirationDays === null,
+    "Desligar validade não altera créditos existentes");
+  const afterPolicyChange = inspectDb.prepare('SELECT "expiresAt" FROM "CashbackCredit" WHERE "saleId"=?')
+    .get(saleBeforeExpiry.data.sale.id);
+  assert(afterPolicyChange?.expiresAt === creditWithExpiry.expiresAt,
+    "Prazo fica congelado quando crédito foi criado");
+  inspectDb.prepare('UPDATE "CashbackCredit" SET "expiresAt"=? WHERE "saleId"=?')
+    .run("2020-01-01T00:00:00.000Z", saleBeforeExpiry.data.sale.id);
+  inspectDb.close();
+  const expiredBalance = await request(`/management/customers/${customerId}/cashback`, { token: tokenA });
+  assert(expiredBalance.data.availableCents === 0 && expiredBalance.data.expiredCents === 100,
+    "Cashback vencido sai do disponível e permanece no histórico");
+  const spendExpired = await request("/sales", { token: tokenA, method: "POST", body: {
+    paymentMethod: "PIX", cashSessionId: cashSession.data.session.id,
+    idempotencyKey: "cashback-expired-redeem-rejected", customerId, cashbackUsedCents: 20,
+    items: [{ productId: product.data.product.id, quantity: 1 }]
+  } });
+  assert(spendExpired.status === 409, "Servidor impede usar cashback vencido");
   const cashbackOff = await request("/management/cashback", { token: tokenA, method: "PUT", body: { enabled: false, percent: 5, maxRedemptionPercent: 100 } });
   assert(cashbackOff.status === 200 && cashbackOff.data.enabled === false, "Loja pode desativar novos créditos");
   const invalidFiscalSale = await request("/sales", { token: tokenA, method: "POST", body: {
