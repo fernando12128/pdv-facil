@@ -338,8 +338,11 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
       if (total <= 0) throw new HttpError(400, "Valor final inválido.");
 
       const credits = cashbackUsedCents > 0 ? await tx.cashbackCredit.findMany({
-        where: { marketId: req.user!.marketId, customerId: customer!.id, status: "EARNED" },
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }]
+        where: {
+          marketId: req.user!.marketId, customerId: customer!.id, status: "EARNED",
+          OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }]
+        },
+        orderBy: [{ expiresAt: "asc" }, { createdAt: "asc" }, { id: "asc" }]
       }) : [];
       if (cashbackUsedCents > 0) {
         const available = credits.reduce((sum, c) => sum + c.amountCents - c.redeemedCents, 0);
@@ -414,7 +417,7 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
       if (customer?.id) {
         const store = await tx.market.findUnique({
           where: { id: req.user!.marketId },
-          select: { cashbackEnabled: true, cashbackRateBps: true }
+          select: { cashbackEnabled: true, cashbackRateBps: true, cashbackExpirationDays: true }
         });
         if (store?.cashbackEnabled && store.cashbackRateBps > 0) {
           const earnedCents = Math.round(Math.round(total * 100) * store.cashbackRateBps / 10000);
@@ -422,7 +425,12 @@ salesRoutes.post("/", async (req: AuthenticatedRequest, res) => {
             data: {
               marketId: req.user!.marketId, customerId: customer.id,
               saleId: createdSale.id, amountCents: earnedCents,
-              rateBps: store.cashbackRateBps, status: "EARNED"
+              rateBps: store.cashbackRateBps,
+              // Política fixada no nascimento do crédito. Alterar prazo da loja
+              // não encurta créditos existentes nem reativa os que venceram.
+              expiresAt: store.cashbackExpirationDays === null ? null
+                : new Date(Date.now() + store.cashbackExpirationDays * 86400000),
+              status: "EARNED"
             }
           });
         }
