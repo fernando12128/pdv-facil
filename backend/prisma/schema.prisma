@@ -651,6 +651,7 @@ model CashbackCredit {
   sale ProductSale @relation(fields: [saleId], references: [id], onDelete: Cascade)
 
   @@index([marketId, customerId, status])
+  @@index([marketId, customerId, expiresAt])
 }
 
 /** Consumo de crédito em nova venda; reversível sem apagar a trilha contábil. */
