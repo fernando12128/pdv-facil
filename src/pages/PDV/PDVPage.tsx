@@ -75,6 +75,7 @@ export default function PDVPage({ onNavigate }: Props) {
   const [registeringCustomer, setRegisteringCustomer] = useState(false);
   const [cashbackSettings, setCashbackSettings] = useState({ enabled: false, percent: 0, maxRedemptionPercent: 100 });
   const [customerBalanceCents, setCustomerBalanceCents] = useState<number | null>(null);
+  const [nextCashbackExpiration, setNextCashbackExpiration] = useState<string | null>(null);
   const [cashbackUsedCents, setCashbackUsedCents] = useState(0);
   const [cashbackInput, setCashbackInput] = useState("0,00");
   const [fiscalDocumentType, setFiscalDocumentType] = useState<"NONE" | "NFCE" | "NFE">("NONE");
@@ -270,10 +271,11 @@ export default function PDVPage({ onNavigate }: Props) {
     setCustomerPickerOpen(false);
     setNewCustomerOpen(false);
     setCustomerBalanceCents(null);
+    setNextCashbackExpiration(null);
     setCashbackUsedCents(0);
     setCashbackInput("0,00");
     void managementService.cashback.customerBalance(customer.id)
-      .then(result => setCustomerBalanceCents(result.availableCents))
+      .then(result => { setCustomerBalanceCents(result.availableCents); setNextCashbackExpiration(result.nextExpirationAt); })
       .catch(() => { setCustomerBalanceCents(-1); setError("Não foi possível consultar o cashback deste cliente."); });
   }
 
@@ -343,6 +345,7 @@ export default function PDVPage({ onNavigate }: Props) {
     setCustomerPickerOpen(false);
     setNewCustomerOpen(false);
     setCustomerBalanceCents(null);
+    setNextCashbackExpiration(null);
     setCashbackUsedCents(0);
     setCashbackInput("0,00");
     setFiscalDocumentType("NONE");
@@ -806,7 +809,7 @@ export default function PDVPage({ onNavigate }: Props) {
                 onFocus={() => setCustomerPickerOpen(true)}
                 onChange={e => {
                   setCustomerName(e.target.value); setSelectedCustomerId(null);
-                  setCustomerBalanceCents(null); setCashbackUsedCents(0); setCashbackInput("0,00");
+                  setCustomerBalanceCents(null); setNextCashbackExpiration(null); setCashbackUsedCents(0); setCashbackInput("0,00");
                   setCustomerPickerOpen(true);
                 }} />
               {selectedCustomer ? <div className="pdv-customer-confirmed" role="status">
@@ -814,7 +817,7 @@ export default function PDVPage({ onNavigate }: Props) {
                   <small>{selectedCustomer.document ? `Documento: ${selectedCustomer.document}` : "Cadastro sem CPF/CNPJ"}
                     {selectedCustomer.phone ? ` • Tel.: ${selectedCustomer.phone}` : ""}</small></span>
                 <button type="button" onClick={() => {
-                  setSelectedCustomerId(null); setCustomerName(""); setCustomerPickerOpen(false); setCustomerBalanceCents(null); setCashbackUsedCents(0); setCashbackInput("0,00");
+                  setSelectedCustomerId(null); setCustomerName(""); setCustomerPickerOpen(false); setCustomerBalanceCents(null); setNextCashbackExpiration(null); setCashbackUsedCents(0); setCashbackInput("0,00");
                 }}>Trocar</button>
               </div> : customerPickerOpen && customerName.trim().length >= 2 ? <div className="pdv-customer-options">
                 {matchingCustomers.map(customer => <button type="button" key={customer.id}
@@ -837,6 +840,7 @@ export default function PDVPage({ onNavigate }: Props) {
             {selectedCustomer && <div className="pdv-loyalty-preview">
               <strong>Cashback disponível: {customerBalanceCents === null ? "Consultando..." : customerBalanceCents < 0 ? "Indisponível" : brl(customerBalanceCents / 100)}</strong>
               <small>Limite nesta compra: {cashbackSettings.maxRedemptionPercent.toLocaleString("pt-BR")}% do valor da compra · Pode usar {brl(maxCashbackCents / 100)}</small>
+              {nextCashbackExpiration && <small>Próximo vencimento: {new Date(nextCashbackExpiration).toLocaleDateString("pt-BR")}</small>}
               <div className="pdv-loyalty-controls">
                 <button type="button" disabled={!maxCashbackCents}
                   onClick={() => { setCashbackUsedCents(maxCashbackCents); setCashbackInput((maxCashbackCents / 100).toFixed(2).replace(".", ",")); }}>
