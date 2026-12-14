@@ -241,16 +241,16 @@ managementRoutes.patch(
 managementRoutes.get("/cashback", async (req: AuthenticatedRequest, res) => {
   const market = await prisma.market.findUnique({
     where: { id: marketId(req) },
-    select: { cashbackEnabled: true, cashbackRateBps: true, cashbackMaxRedemptionBps: true }
+    select: { cashbackEnabled: true, cashbackRateBps: true, cashbackMaxRedemptionBps: true, cashbackExpirationDays: true }
   });
   if (!market) return res.status(404).json({ message: "Empresa não encontrada." });
-  return res.json({ enabled: market.cashbackEnabled, percent: market.cashbackRateBps / 100, maxRedemptionPercent: market.cashbackMaxRedemptionBps / 100 });
+  return res.json({ enabled: market.cashbackEnabled, percent: market.cashbackRateBps / 100, maxRedemptionPercent: market.cashbackMaxRedemptionBps / 100, expirationDays: market.cashbackExpirationDays });
 });
 managementRoutes.put("/cashback", async (req: AuthenticatedRequest, res) => {
   if (!req.user || !["OWNER", "MANAGER"].includes(req.user.role)) {
     return res.status(403).json({ message: "Sem permissão para alterar o cashback." });
   }
-  const { enabled, percent, maxRedemptionPercent } = req.body || {};
+  const { enabled, percent, maxRedemptionPercent, expirationDays } = req.body || {};
   if (typeof enabled !== "boolean" || typeof percent !== "number" ||
       !Number.isFinite(percent) || percent < 0 || percent > 100 ||
       !Number.isInteger(Math.round(percent * 100)) ||
@@ -262,12 +262,15 @@ managementRoutes.put("/cashback", async (req: AuthenticatedRequest, res) => {
       Math.abs(maxRedemptionPercent * 100 - Math.round(maxRedemptionPercent * 100)) > 0.000001) {
     return res.status(400).json({ message: "O limite de utilização deve estar entre 0% e 100%, com até duas casas decimais." });
   }
+  if (expirationDays !== null && (!Number.isSafeInteger(expirationDays) || expirationDays < 1 || expirationDays > 3650)) {
+    return res.status(400).json({ message: "A validade deve estar desligada ou ser entre 1 e 3650 dias inteiros." });
+  }
   const market = await prisma.market.update({
     where: { id: marketId(req) },
-    data: { cashbackEnabled: enabled, cashbackRateBps: Math.round(percent * 100), cashbackMaxRedemptionBps: Math.round(maxRedemptionPercent * 100) },
-    select: { cashbackEnabled: true, cashbackRateBps: true, cashbackMaxRedemptionBps: true }
+    data: { cashbackEnabled: enabled, cashbackRateBps: Math.round(percent * 100), cashbackMaxRedemptionBps: Math.round(maxRedemptionPercent * 100), cashbackExpirationDays: expirationDays },
+    select: { cashbackEnabled: true, cashbackRateBps: true, cashbackMaxRedemptionBps: true, cashbackExpirationDays: true }
   });
-  return res.json({ enabled: market.cashbackEnabled, percent: market.cashbackRateBps / 100, maxRedemptionPercent: market.cashbackMaxRedemptionBps / 100 });
+  return res.json({ enabled: market.cashbackEnabled, percent: market.cashbackRateBps / 100, maxRedemptionPercent: market.cashbackMaxRedemptionBps / 100, expirationDays: market.cashbackExpirationDays });
 });
 managementRoutes.get("/customers/:id/cashback", async (req: AuthenticatedRequest, res) => {
   const customer = await prisma.customer.findFirst({
@@ -275,17 +278,23 @@ managementRoutes.get("/customers/:id/cashback", async (req: AuthenticatedRequest
     select: { id: true, name: true }
   });
   if (!customer) return res.status(404).json({ message: "Cliente não encontrado nesta empresa." });
-  const summary = await prisma.cashbackCredit.aggregate({
+  const now = new Date();
+  const credits = await prisma.cashbackCredit.findMany({
     where: { customerId: customer.id, marketId: marketId(req), status: "EARNED" },
-    _sum: { amountCents: true, redeemedCents: true }
+    select: { amountCents: true, redeemedCents: true, expiresAt: true }
   });
-  const earnedCents = summary._sum.amountCents || 0;
-  const redeemedCents = summary._sum.redeemedCents || 0;
+  const validCredits = credits.filter(c => !c.expiresAt || c.expiresAt > now);
+  const earnedCents = credits.reduce((sum, c) => sum + c.amountCents, 0);
+  const redeemedCents = credits.reduce((sum, c) => sum + c.redeemedCents, 0);
+  const availableCents = validCredits.reduce((sum, c) => sum + Math.max(0, c.amountCents - c.redeemedCents), 0);
+  const expiredCents = credits.filter(c => c.expiresAt && c.expiresAt <= now)
+    .reduce((sum, c) => sum + Math.max(0, c.amountCents - c.redeemedCents), 0);
+  const nextExpiration = validCredits.filter(c => c.expiresAt && c.amountCents > c.redeemedCents)
+    .map(c => c.expiresAt!.getTime()).sort((a, b) => a - b)[0];
   return res.json({
-    customerId: customer.id,
-    earnedCents, redeemedCents,
-    availableCents: Math.max(0, earnedCents - redeemedCents),
-    notice: "Créditos da loja podem ser usados como desconto parcial no próximo pagamento. Não equivalem à Nota Fiscal Paulista."
+    customerId: customer.id, earnedCents, redeemedCents, availableCents, expiredCents,
+    nextExpirationAt: nextExpiration === undefined ? null : new Date(nextExpiration).toISOString(),
+    notice: "A validade é definida quando o crédito é concedido. Cashback vencido não pode ser utilizado."
   });
 });
 
